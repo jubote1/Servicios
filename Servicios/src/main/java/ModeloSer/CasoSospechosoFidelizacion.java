@@ -33,6 +33,15 @@ public class CasoSospechosoFidelizacion {
 	private String nivelRiesgo = "MEDIO";
 	private List<String> motivos = new ArrayList<String>();
 
+	/**
+	 * Los pedidos de la semana con lo que llevaba cada uno.
+	 *
+	 * La lista de ids de arriba (`pedidos`) no alcanza para juzgar el caso: cinco
+	 * gaseosas en un día no dicen nada y cuatro pizzas sí. Esto lo llena el DAO
+	 * saliendo a la base de cada tienda, porque el detalle no está en el central.
+	 */
+	private List<PedidoFidelizacionDetalle> pedidosDetalle = new ArrayList<PedidoFidelizacionDetalle>();
+
 	public CasoSospechosoFidelizacion() {
 	}
 
@@ -168,5 +177,43 @@ public class CasoSospechosoFidelizacion {
 		if (motivo != null && !motivo.trim().isEmpty()) {
 			this.motivos.add(motivo.trim());
 		}
+	}
+
+	public List<PedidoFidelizacionDetalle> getPedidosDetalle() {
+		return pedidosDetalle;
+	}
+
+	public void setPedidosDetalle(final List<PedidoFidelizacionDetalle> pedidosDetalle) {
+		this.pedidosDetalle = pedidosDetalle == null
+				? new ArrayList<PedidoFidelizacionDetalle>()
+				: pedidosDetalle;
+	}
+
+	public void agregarPedidoDetalle(final PedidoFidelizacionDetalle pedido) {
+		if (pedido != null) {
+			this.pedidosDetalle.add(pedido);
+		}
+	}
+
+	/** Cuántos de sus pedidos de la semana llevaban pizza. */
+	public int getPedidosConPizza() {
+		int total = 0;
+		for (int i = 0; i < pedidosDetalle.size(); i++) {
+			if (pedidosDetalle.get(i).isTraePizza()) {
+				total++;
+			}
+		}
+		return total;
+	}
+
+	/** Cuántos pedidos quedaron sin detalle porque la tienda no contestó. */
+	public int getPedidosSinDetalle() {
+		int total = 0;
+		for (int i = 0; i < pedidosDetalle.size(); i++) {
+			if (!pedidosDetalle.get(i).isDetalleDisponible()) {
+				total++;
+			}
+		}
+		return total;
 	}
 }

@@ -10,6 +10,7 @@ import ConexionSer.ConexionBaseDatos;
 import ModeloSer.CasoSospechosoFidelizacion;
 import ModeloSer.EmpresaTemporal;
 import ModeloSer.FidelizacionRedencion;
+import ModeloSer.PedidoFidelizacionDetalle;
 import ModeloSer.TiendaCodigoPromocional;
 import utilidadesSer.CorreoHtml;
 
@@ -445,7 +446,248 @@ public class ClienteFidelizacionDAO {
 			} catch (Exception e1) {
 			}
 		}
+
+		// El detalle va aqui adentro y no en el main a proposito: los dos programas que
+		// arman este reporte -el semanal y el reproceso manual- llaman este mismo metodo,
+		// y asi ninguno se queda sin el detalle por olvido. La conexion al central ya se
+		// cerro arriba: a las tiendas se sale con conexiones aparte.
+		cargarDetalleDePedidos(lista, fechaAnterior, fechaPosterior);
+
 		return lista;
+	}
+
+	/**
+	 * Le pone a cada caso sospechoso los pedidos de la semana con lo que llevaba cada uno.
+	 *
+	 * POR QUE HAY QUE SALIR A LAS TIENDAS
+	 *
+	 * `fidelizacion_transaccion` guarda el id LOCAL del pedido (`idpedidotienda`), no el
+	 * `idpedido` del central. Cruzando contra `pizzaamericana.pedido` por (idtienda,
+	 * numposheader) -que es la llave correcta, no `idpedidocontact`- de 1.146 acumulaciones
+	 * de la semana del 17 al 23 de noviembre solo resolvieron 631, el 55,1%. El 45% que
+	 * falta son pedidos de mostrador, que solo existen en la base de la tienda. Y son
+	 * justamente los mas interesantes de revisar, asi que resolver solo la mitad desde el
+	 * central no sirve.
+	 *
+	 * SE AGUANTA QUE UNA TIENDA ESTE APAGADA
+	 *
+	 * Los equipos de las tiendas se apagan. Si una no contesta, sus pedidos salen igual con
+	 * su numero y una nota de que no se pudo leer el detalle, y el reporte sigue. Nunca se
+	 * cae el correo entero ni sale a medias por una tienda dormida.
+	 *
+	 * El volumen es chico: 5 casos, unos 35 pedidos en 4 o 5 tiendas, una consulta por tienda.
+	 */
+	private static void cargarDetalleDePedidos(final ArrayList<CasoSospechosoFidelizacion> casos,
+			final String fechaAnterior, final String fechaPosterior) {
+
+		if (casos == null || casos.isEmpty()) {
+			return;
+		}
+
+		// 1. Los pedidos de cada caso, desde el central: que tienda, que pedido, cuanto.
+		//    Aqui todavia no se sabe que llevaban.
+		final java.util.LinkedHashMap<Integer, java.util.List<PedidoFidelizacionDetalle>> porTienda =
+				new java.util.LinkedHashMap<Integer, java.util.List<PedidoFidelizacionDetalle>>();
+
+		ConexionBaseDatos con = new ConexionBaseDatos();
+		Connection con1 = con.obtenerConexionBDContactLocal();
+		try {
+			final StringBuilder marcas = new StringBuilder();
+			for (int i = 0; i < casos.size(); i++) {
+				marcas.append(i == 0 ? "?" : ",?");
+			}
+
+			final String sql = "SELECT ft.correo, ft.idtienda, ft.idpedidotienda, ft.fecha_transaccion, "
+					+ " ft.valor_neto, ft.usuario, IFNULL(t.nombre,'') AS nombre_tienda "
+					+ "FROM fidelizacion_transaccion ft "
+					+ "LEFT JOIN tienda t ON t.idtienda = ft.idtienda "
+					+ "WHERE ft.fecha_transaccion >= ? AND ft.fecha_transaccion <= ? "
+					+ "  AND LOWER(TRIM(ft.correo)) IN (" + marcas.toString() + ") "
+					+ "ORDER BY ft.correo, ft.fecha_transaccion, ft.idtienda, ft.idpedidotienda";
+
+			final PreparedStatement pst = con1.prepareStatement(sql);
+			pst.setString(1, fechaAnterior);
+			pst.setString(2, fechaPosterior);
+			for (int i = 0; i < casos.size(); i++) {
+				pst.setString(3 + i, casos.get(i).getCorreo().toLowerCase().trim());
+			}
+
+			final ResultSet rs = pst.executeQuery();
+			while (rs.next()) {
+				final String correo = rs.getString("correo") == null ? "" : rs.getString("correo").toLowerCase().trim();
+				final PedidoFidelizacionDetalle ped = new PedidoFidelizacionDetalle();
+				ped.setIdTienda(rs.getInt("idtienda"));
+				ped.setNombreTienda(rs.getString("nombre_tienda"));
+				ped.setIdPedidoTienda(rs.getInt("idpedidotienda"));
+				ped.setValor(rs.getDouble("valor_neto"));
+				ped.setCajero(rs.getString("usuario"));
+				// Provisional: la fecha de la acumulacion, en el mismo formato dd/MM que trae
+				// la tienda, para que la columna se lea pareja cuando alguna este apagada. Si
+				// la tienda contesta se reemplaza por la fecha y hora reales del pedido, que
+				// es mas util para ver si se juntaron varios en el mismo rato.
+				ped.setCuando(fechaCorta(rs.getString("fecha_transaccion")));
+
+				for (int i = 0; i < casos.size(); i++) {
+					if (casos.get(i).getCorreo().toLowerCase().trim().equals(correo)) {
+						casos.get(i).agregarPedidoDetalle(ped);
+						break;
+					}
+				}
+
+				final Integer llave = Integer.valueOf(ped.getIdTienda());
+				if (!porTienda.containsKey(llave)) {
+					porTienda.put(llave, new java.util.ArrayList<PedidoFidelizacionDetalle>());
+				}
+				porTienda.get(llave).add(ped);
+			}
+			rs.close();
+			pst.close();
+			con1.close();
+		} catch (Exception e) {
+			System.out.println("Error armando los pedidos de los casos sospechosos: " + e.toString());
+			try {
+				if (con1 != null && !con1.isClosed()) {
+					con1.close();
+				}
+			} catch (Exception e1) {
+			}
+			return;
+		}
+
+		// 2. Tienda por tienda, a buscar que llevaba cada pedido.
+		for (final java.util.Map.Entry<Integer, java.util.List<PedidoFidelizacionDetalle>> entrada : porTienda.entrySet()) {
+			cargarLineasDeUnaTienda(entrada.getKey().intValue(), entrada.getValue());
+		}
+	}
+
+	/**
+	 * Lee en la base de UNA tienda los renglones de sus pedidos.
+	 *
+	 * QUE RENGLONES SE MUESTRAN Y POR QUE
+	 *
+	 * Un pedido de una pizza trae seis filas: la pizza y cinco modificadores ("Con Jamon",
+	 * las mitades de especialidad, "No desea Gaseosa"). Mostrarlos todos haria el correo
+	 * ilegible, que es justo lo contrario de lo que se busca.
+	 *
+	 * Pero el filtro NO puede ser solo `iddetalle_pedido_master = 0`: en los combos la
+	 * gaseosa cuelga de la linea de la pizza y aun asi es un producto de verdad. Medido en
+	 * el pedido 260134 de San Antonio: pizza 33.000 + "Premio 1.5 Lts" 6.000 colgando de
+	 * ella = 39.000, el total del pedido. Con el filtro estricto la gaseosa desaparecia, y
+	 * la gaseosa del combo es exactamente lo que hay que ver para juzgar el caso.
+	 *
+	 * La regla que si distingue: es producto de verdad el que es linea principal O el que
+	 * tiene valor. Los modificadores siempre vienen en cero.
+	 *
+	 * Los renglones anulados se excluyen, como en los demas reportes.
+	 *
+	 * Si la tienda no contesta, los pedidos quedan marcados sin detalle y el reporte sigue.
+	 */
+	private static void cargarLineasDeUnaTienda(final int idTienda,
+			final java.util.List<PedidoFidelizacionDetalle> pedidos) {
+
+		if (pedidos == null || pedidos.isEmpty()) {
+			return;
+		}
+
+		final ModeloSer.Tienda tienda = TiendaDAO.obtenerTienda(idTienda);
+		final String hostBD = tienda == null ? null : tienda.getHostBD();
+		if (hostBD == null || hostBD.trim().isEmpty()) {
+			marcarSinDetalle(pedidos, "no se conoce el servidor de la tienda");
+			return;
+		}
+
+		// Los ids salen de la base como enteros, asi que armar el IN con ellos no abre
+		// ninguna puerta; aun asi se arma desde el int y nunca desde texto recibido.
+		final StringBuilder enLista = new StringBuilder();
+		for (int i = 0; i < pedidos.size(); i++) {
+			enLista.append(i == 0 ? "" : ",").append(pedidos.get(i).getIdPedidoTienda());
+		}
+
+		ConexionBaseDatos con = new ConexionBaseDatos();
+		Connection con1 = null;
+		try {
+			con1 = con.obtenerConexionBDTiendaRemota(hostBD);
+			if (con1 == null) {
+				marcarSinDetalle(pedidos, "la tienda no contesto");
+				return;
+			}
+
+			final String sql = "SELECT d.idpedidotienda, d.cantidad, d.valortotal, "
+					+ " IFNULL(pr.descripcion,'') AS descripcion, IFNULL(pr.tipo_producto,'') AS tipo_producto, "
+					+ " DATE_FORMAT(p.fechainsercion, '%d/%m %H:%i') AS cuando, IFNULL(p.usuariopedido,'') AS cajero "
+					+ "FROM detalle_pedido d "
+					+ "INNER JOIN pedido p ON p.idpedidotienda = d.idpedidotienda "
+					+ "LEFT JOIN producto pr ON pr.idproducto = d.idproducto "
+					+ "WHERE d.idpedidotienda IN (" + enLista.toString() + ") "
+					+ "  AND (d.iddetalle_pedido_master = 0 OR d.valortotal > 0) "
+					+ "  AND IFNULL(d.idmotivoanulacion, 0) = 0 "
+					+ "ORDER BY d.idpedidotienda, d.iddetalle_pedido";
+
+			final Statement stm = con1.createStatement();
+			final ResultSet rs = stm.executeQuery(sql);
+
+			// Llego la tienda: todos sus pedidos pasan a tener detalle, aunque alguno
+			// quede sin renglones (pedido anulado completo, por ejemplo).
+			for (int i = 0; i < pedidos.size(); i++) {
+				pedidos.get(i).setDetalleDisponible(true);
+			}
+
+			while (rs.next()) {
+				final int idPedido = rs.getInt("idpedidotienda");
+				for (int i = 0; i < pedidos.size(); i++) {
+					final PedidoFidelizacionDetalle ped = pedidos.get(i);
+					if (ped.getIdPedidoTienda() == idPedido) {
+						final String cuando = rs.getString("cuando");
+						if (cuando != null && !cuando.trim().isEmpty()) {
+							ped.setCuando(cuando);
+						}
+						final String cajero = rs.getString("cajero");
+						if (cajero != null && !cajero.trim().isEmpty()) {
+							ped.setCajero(cajero);
+						}
+						ped.agregarLinea(new PedidoFidelizacionDetalle.Linea(
+								rs.getDouble("cantidad"),
+								rs.getString("descripcion"),
+								rs.getString("tipo_producto"),
+								rs.getDouble("valortotal")));
+						break;
+					}
+				}
+			}
+
+			rs.close();
+			stm.close();
+			con1.close();
+		} catch (Exception e) {
+			// Una tienda apagada es lo normal, no una falla del reporte.
+			System.out.println("No se pudo leer el detalle de la tienda " + idTienda + ": " + e.toString());
+			marcarSinDetalle(pedidos, "la tienda no contesto");
+			try {
+				if (con1 != null && !con1.isClosed()) {
+					con1.close();
+				}
+			} catch (Exception e1) {
+			}
+		}
+	}
+
+	/** "2026-11-19" -> "19/11", para que la fecha se lea igual venga de donde venga. */
+	private static String fechaCorta(final String fechaIso) {
+		if (fechaIso == null) {
+			return "";
+		}
+		final String limpia = fechaIso.trim();
+		if (limpia.length() < 10 || limpia.charAt(4) != '-' || limpia.charAt(7) != '-') {
+			return limpia;
+		}
+		return limpia.substring(8, 10) + "/" + limpia.substring(5, 7);
+	}
+
+	private static void marcarSinDetalle(final java.util.List<PedidoFidelizacionDetalle> pedidos, final String motivo) {
+		for (int i = 0; i < pedidos.size(); i++) {
+			pedidos.get(i).setDetalleDisponible(false);
+			pedidos.get(i).setNotaDetalle(motivo);
+		}
 	}
 
 }

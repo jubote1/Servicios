@@ -4,6 +4,7 @@ import java.util.ArrayList;
 
 import ModeloSer.CasoSospechosoFidelizacion;
 import ModeloSer.FidelizacionRedencion;
+import ModeloSer.PedidoFidelizacionDetalle;
 
 /**
  * Generador HTML ejecutivo para el Reporte Semanal del Plan de Fidelización de Pizza Americana.
@@ -110,6 +111,132 @@ public final class CorreoPlanFidelizacion {
 		sb.append(CorreoHtml.cerrar("Pizza Americana • Sistema Integral de Fidelización y Control POS • Informe Confidencial de Auditoría y Gestión"));
 
 		return sb.toString();
+	}
+
+	/**
+	 * Lo que llevaba cada pedido de cada caso sospechoso.
+	 *
+	 * La tabla de arriba dice cuántos pedidos hizo y cuántos puntos sumó, pero con eso no se
+	 * puede decidir nada: cinco gaseosas en un día no son sospechosas y cuatro pizzas sí. Por
+	 * eso aquí va el renglón por renglón, para que quien revise no tenga que abrir otra
+	 * pantalla ni pedirle el dato a la tienda.
+	 *
+	 * Cuando una tienda está apagada su detalle no se pudo leer: el pedido aparece igual, con
+	 * su número y la nota, en vez de desaparecer del informe.
+	 */
+	private static String armarDetalleDePedidos(final ArrayList<CasoSospechosoFidelizacion> casos) {
+		final StringBuilder h = new StringBuilder();
+
+		boolean hayAlgoQueMostrar = false;
+		for (final CasoSospechosoFidelizacion c : casos) {
+			if (!c.getPedidosDetalle().isEmpty()) {
+				hayAlgoQueMostrar = true;
+				break;
+			}
+		}
+		if (!hayAlgoQueMostrar) {
+			return "";
+		}
+
+		h.append("<div style=\"padding:4px 14px 14px 14px;\">");
+		h.append("<div style=\"font-size:12.5px;font-weight:bold;color:").append(CorreoHtml.AZUL)
+				.append(";padding:10px 0 4px 0;border-top:1px dashed #e2e8f0;\">");
+		h.append("🧾 QUÉ LLEVABA CADA PEDIDO</div>");
+		h.append("<div style=\"font-size:11px;color:").append(CorreoHtml.GRIS).append(";margin-bottom:10px;\">");
+		h.append("Para poder juzgar el caso: no es lo mismo cinco gaseosas en un día que cuatro pizzas.");
+		h.append("</div>");
+
+		int indice = 1;
+		for (final CasoSospechosoFidelizacion c : casos) {
+			if (c.getPedidosDetalle().isEmpty()) {
+				indice++;
+				continue;
+			}
+
+			// Encabezado de la persona
+			h.append("<div style=\"margin-bottom:14px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;\">");
+			h.append("<div style=\"background:#f8fafc;padding:8px 12px;border-bottom:1px solid #e2e8f0;\">");
+			h.append("<span style=\"font-size:10px;color:#94a3b8;\">#").append(indice).append("</span> ");
+			h.append("<span style=\"font-weight:bold;color:#0f172a;font-size:12px;\">")
+					.append(CorreoHtml.h(c.getCorreo())).append("</span>");
+			if (c.isEsEmpleado() && !c.getEmpleadoNombre().isEmpty()) {
+				h.append("<span style=\"color:#991b1b;font-size:11px;\"> &middot; ")
+						.append(CorreoHtml.h(c.getEmpleadoNombre())).append("</span>");
+			}
+			final int conPizza = c.getPedidosConPizza();
+			h.append("<span style=\"float:right;font-size:11px;color:").append(CorreoHtml.GRIS).append(";\">");
+			h.append(c.getPedidosDetalle().size())
+					.append(c.getPedidosDetalle().size() == 1 ? " pedido" : " pedidos");
+			if (conPizza > 0) {
+				h.append(" &middot; ").append(conPizza).append(" con pizza");
+			}
+			h.append("</span>");
+			h.append("</div>");
+
+			// Un bloque por pedido
+			for (final PedidoFidelizacionDetalle p : c.getPedidosDetalle()) {
+				h.append("<div style=\"padding:8px 12px;border-bottom:1px solid #f1f5f9;\">");
+
+				// Primera línea: cuándo, dónde, cuánto
+				h.append("<div style=\"font-size:11.5px;color:#334155;\">");
+				h.append("<strong style=\"color:").append(CorreoHtml.AZUL).append(";\">#")
+						.append(p.getIdPedidoTienda()).append("</strong>");
+				if (!p.getCuando().isEmpty()) {
+					h.append(" &middot; ").append(CorreoHtml.h(p.getCuando()));
+				}
+				if (!p.getNombreTienda().isEmpty()) {
+					h.append(" &middot; ").append(CorreoHtml.h(p.getNombreTienda()));
+				}
+				h.append(" &middot; <strong>").append(CorreoHtml.pesos(p.getValor())).append("</strong>");
+				if (!p.getCajero().isEmpty()) {
+					h.append(" <span style=\"color:#94a3b8;\">(atendió ")
+							.append(CorreoHtml.h(p.getCajero())).append(")</span>");
+				}
+				if (p.isTraePizza()) {
+					h.append(" <span style=\"background:#ffedd5;color:#c2410c;border-radius:3px;padding:1px 5px;font-size:10px;font-weight:bold;\">")
+							.append(CorreoHtml.h(p.getResumen())).append("</span>");
+				}
+				h.append("</div>");
+
+				// Los renglones
+				if (!p.isDetalleDisponible()) {
+					h.append("<div style=\"margin-top:4px;background:#fffbeb;border-left:3px solid ")
+							.append(CorreoHtml.AMARILLO)
+							.append(";padding:4px 8px;font-size:11px;color:#92400e;\">");
+					h.append("No se pudo leer el detalle: ").append(CorreoHtml.h(p.getNotaDetalle()));
+					h.append(". El pedido existe, pero esta vez no se supo qué llevaba.");
+					h.append("</div>");
+				} else if (p.getLineas().isEmpty()) {
+					h.append("<div style=\"margin-top:4px;font-size:11px;color:").append(CorreoHtml.GRIS)
+							.append(";\">El pedido no tiene renglones vigentes (anulado o sin productos).</div>");
+				} else {
+					// Sin el valor por renglón a propósito: en las promos los renglones vienen al
+					// precio de lista y el pedido se cobra al precio de la promo (dos lasañas de
+					// $23.000 en un pedido de $24.000), así que las cifras no suman y el lector
+					// cree que el informe está malo. El valor que importa, el del pedido, va arriba.
+					h.append("<table cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:5px;font-size:11.5px;width:100%;\">");
+					for (final PedidoFidelizacionDetalle.Linea l : p.getLineas()) {
+						final boolean esPizza = PedidoFidelizacionDetalle.TIPO_PIZZA.equalsIgnoreCase(l.getTipoProducto());
+						h.append("<tr>");
+						h.append("<td style=\"padding:2px 6px 2px 0;width:34px;text-align:right;color:#64748b;\">")
+								.append(CorreoHtml.h(l.getCantidadTexto())).append(" &times;</td>");
+						h.append("<td style=\"padding:2px 0;color:")
+								.append(esPizza ? "#9a3412;font-weight:bold" : "#334155")
+								.append(";\">").append(CorreoHtml.h(l.getDescripcion())).append("</td>");
+						h.append("</tr>");
+					}
+					h.append("</table>");
+				}
+
+				h.append("</div>");
+			}
+
+			h.append("</div>");
+			indice++;
+		}
+
+		h.append("</div>");
+		return h.toString();
 	}
 
 	/**
@@ -246,6 +373,16 @@ public final class CorreoPlanFidelizacion {
 				h.append("📦 <strong>Pedidos: </strong>#").append(CorreoHtml.h(c.getPedidos().replace(", ", ", #")));
 				h.append("</div>");
 			}
+			if (!c.getPedidosDetalle().isEmpty()) {
+				final int conPizza = c.getPedidosConPizza();
+				h.append("<div style=\"margin-top:4px;font-size:10.5px;color:#64748b;\">");
+				if (conPizza == 0) {
+					h.append("Ninguno llevaba pizza");
+				} else {
+					h.append(conPizza).append(conPizza == 1 ? " pedido con pizza" : " pedidos con pizza");
+				}
+				h.append(" &middot; ver el detalle abajo</div>");
+			}
 			h.append("</td>");
 
 			h.append("</tr>");
@@ -255,6 +392,9 @@ public final class CorreoPlanFidelizacion {
 		h.append("</tbody>");
 		h.append("</table>");
 		h.append("</div>"); // Fin tabla
+
+		// Detalle de cada pedido: sin esto la lista de numeros no deja juzgar nada
+		h.append(armarDetalleDePedidos(casos));
 
 		// Aviso de acción recomendada
 		h.append("<div style=\"background:#fafafa;padding:10px 16px;border-top:1px solid #f1f5f9;font-size:11.5px;color:#64748b;\">");
