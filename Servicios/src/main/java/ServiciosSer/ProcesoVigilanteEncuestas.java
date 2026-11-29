@@ -97,7 +97,17 @@ public class ProcesoVigilanteEncuestas {
 
 			final List<Grupo> grupos = new ArrayList<Grupo>();
 			grupos.addAll(buscarPorTelefono(con, dias, umbral));
-			grupos.addAll(buscarPorNavegador(con, dias, umbral));
+			// La regla por IP + navegador solo sirve cuando el central puede
+			// distinguir un visitante de otro, y hoy no puede: la pagina le pega de
+			// servidor a servidor, asi que todas las encuestas llegan con la misma
+			// IP y el mismo navegador. Prendida, junta a todos los clientes de una
+			// tienda en un dia y marca sus premios. El parametro la deja apagada
+			// hasta que la pagina reenvie la IP real.
+			if (PremioSospechosoDAO.reglaNavegadorPrendida(con)) {
+				grupos.addAll(buscarPorNavegador(con, dias, umbral));
+			} else {
+				System.out.println("  (la regla por navegador esta apagada: VIGILANTEENCUESTA_NAVEGADOR)");
+			}
 
 			final List<Grupo> nuevos = new ArrayList<Grupo>();
 			for (final Grupo g : grupos) {
