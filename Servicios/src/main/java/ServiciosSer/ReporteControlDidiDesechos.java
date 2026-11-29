@@ -16,6 +16,7 @@ import ModeloSer.NovedadDidi;
 import capaControladorINV.InventarioCtrl;
 import capaDAOINV.DesechoTiendaDAO;
 import capaControladorCC.DidiEntregaTiendaCtrl;
+import capaControladorCC.RappiConsultaOrdenCtrl;
 import capaModeloCC.EstadoOrdenPlataforma;
 import capaModeloCC.Tienda;
 import capaModeloINV.DesechoTienda;
@@ -160,8 +161,16 @@ public class ReporteControlDidiDesechos {
 				totalNovedades++;
 
 				if (nov.getIdOrdenComercio() != null && !nov.getIdOrdenComercio().isEmpty()) {
-					EstadoOrdenPlataforma est = DidiEntregaTiendaCtrl.consultarEstadoOrden(
-							tiendaTemp.getIdTienda(), nov.getIdOrdenComercio());
+					//Cada plataforma se pregunta a su manera: DiDi devuelve un estado, Rappi
+					//devuelve la lista de eventos. El resultado llega en el mismo objeto para
+					//que de aqui en adelante el informe no tenga que saber cual es cual.
+					EstadoOrdenPlataforma est;
+					if ("RAP".equalsIgnoreCase(nov.getPlataforma())) {
+						est = RappiConsultaOrdenCtrl.consultarEstadoOrden(nov.getIdOrdenComercio());
+					} else {
+						est = DidiEntregaTiendaCtrl.consultarEstadoOrden(
+								tiendaTemp.getIdTienda(), nov.getIdOrdenComercio());
+					}
 					if (est.isConsultaOk()) {
 						nov.setEstadoPlataforma(est.getEstado());
 						nov.setEstadoPlataformaDescripcion(est.getDescripcion());
@@ -170,6 +179,9 @@ public class ReporteControlDidiDesechos {
 						if (est.getCompleteTime() > 0) {
 							nov.setFechaCierrePlataforma(
 									dateFormatHora.format(new Date(est.getCompleteTime() * 1000L)));
+						} else {
+							//Rappi la manda ya escrita, no como numero.
+							nov.setFechaCierrePlataforma(est.getFechaCierreTexto());
 						}
 					} else {
 						nov.setEstadoPlataformaDescripcion(est.getError());
@@ -190,6 +202,7 @@ public class ReporteControlDidiDesechos {
 
 				String color = nov.isCanceladoEnPlataforma() ? " bgcolor='#F8D7DA'" : "";
 				filasTienda = filasTienda + "<tr" + color + "><td>" + nov.getIdPedidoTienda() + "</td><td>"
+						+ nov.getNombrePlataforma() + "</td><td>"
 						+ nov.getNovedad() + "</td><td>" + nov.getEventosRecibidos() + "</td><td>"
 						+ (nov.getEstadoPlataforma() > 0 ? String.valueOf(nov.getEstadoPlataforma()) : "-")
 						+ "</td><td>" + nov.getEstadoPlataformaDescripcion() + "</td><td>"
@@ -211,9 +224,9 @@ public class ReporteControlDidiDesechos {
 					+ "</td><td align='center'>" + entregados + "</td><td align='center'>" + sinConsultar
 					+ "</td><td align='right'>" + formatea.format(valorTienda) + "</td></tr>";
 
-			detalle = detalle + "<table border='2'><tr><td colspan='10'><strong>NOVEDADES DE PLATAFORMA "
+			detalle = detalle + "<table border='2'><tr><td colspan='11'><strong>NOVEDADES DE PLATAFORMA "
 					+ tiendaTemp.getNombreTienda() + "</strong></td></tr>"
-					+ "<tr><th><strong>Pedido</strong></th><th><strong>Novedad</strong></th>"
+					+ "<tr><th><strong>Pedido</strong></th><th><strong>Plataforma</strong></th><th><strong>Novedad</strong></th>"
 					+ "<th><strong>Eventos que nos mando</strong></th><th><strong>Estado</strong></th>"
 					+ "<th><strong>Que dice la plataforma</strong></th><th><strong>Cierre alla</strong></th>"
 					+ "<th><strong>Total pedido</strong></th><th><strong>Anulado</strong></th>"

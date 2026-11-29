@@ -59,6 +59,8 @@ public class NovedadDidi {
 	// plataforma tiene cancelado. Estos campos guardan las dos respuestas: que nos mando
 	// la plataforma (eventos) y que dice ella cuando se le pregunta (estadoPlataforma).
 
+	/** DID o RAP, como lo guarda pedido.origen en el central. */
+	private String plataforma = "";
 	private String idOrdenComercio = "";
 	/** Los delivery_status que la plataforma nos mando, p.ej. "140" o "140,160". */
 	private String eventosRecibidos = "";
@@ -69,6 +71,25 @@ public class NovedadDidi {
 	private boolean entregadoEnPlataforma;
 	private boolean canceladoEnPlataforma;
 	private String fechaCierrePlataforma = "";
+
+	public String getPlataforma() {
+		return plataforma;
+	}
+
+	public void setPlataforma(String plataforma) {
+		this.plataforma = plataforma;
+	}
+
+	/** Como se llama la plataforma en el informe. */
+	public String getNombrePlataforma() {
+		if ("DID".equalsIgnoreCase(plataforma)) {
+			return "DiDi";
+		}
+		if ("RAP".equalsIgnoreCase(plataforma)) {
+			return "Rappi";
+		}
+		return plataforma == null || plataforma.isEmpty() ? "(sin identificar)" : plataforma;
+	}
 
 	public String getIdOrdenComercio() {
 		return idOrdenComercio;

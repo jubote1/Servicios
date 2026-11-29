@@ -3842,16 +3842,29 @@ public class PedidoDAO {
 			
 
 	/**
-	 * Le pega a cada novedad lo que sabemos en el central: el numero de orden de DiDi, que
-	 * eventos nos mando la plataforma y si algun cambio no alcanzo a llegarle a la tienda.
+	 * Le pega a cada novedad de que plataforma es, su numero de orden, que eventos nos mando
+	 * la plataforma y si algun cambio no alcanzo a llegarle a la tienda.
 	 *
 	 * POR QUE: la novedad la escribe el POS en la tienda y solo dice "a este pedido hubo que
-	 * avanzarlo a mano". El por que vive en el central, en didi_estado_pendiente. Sin este
-	 * cruce no hay forma de distinguir un aviso que no llego de un pedido que la plataforma
-	 * tiene cancelado, que es toda la gracia del informe.
+	 * avanzarlo a mano". El por que vive en el central. Sin este cruce no hay forma de
+	 * distinguir un aviso que no llego de un pedido que la plataforma tiene cancelado, que es
+	 * toda la gracia del informe.
 	 *
-	 * El numero de orden que deja aqui es ademas lo que permite preguntarle despues a la
-	 * API de DiDi por el estado real.
+	 * DE DONDE SALE EL NUMERO DE ORDEN, Y POR QUE CAMBIO
+	 *
+	 * Antes se sacaba de didi_estado_pendiente, y eso tenia dos problemas. Uno: esa tabla es
+	 * SOLO de DiDi, asi que las novedades de Rappi -que son como el 20% y el POS las guarda
+	 * igual, porque la estacion 'DOMI-Plat' cubre las dos plataformas- quedaban sin consultar.
+	 * Dos: alli solo hay fila si la plataforma nos mando un cambio de estado, asi que un
+	 * pedido del que DiDi nunca aviso tampoco aparecia.
+	 *
+	 * Ahora sale de `pedido` del central, que tiene `idordencomercio` y `origen` para las dos
+	 * plataformas. didi_estado_pendiente se sigue consultando, pero solo para lo que de verdad
+	 * es suyo: que eventos llegaron y si pudimos avisarle a la tienda.
+	 *
+	 * OJO con el cruce: `numposheader` NO es unico entre tiendas -el mismo numero existe en
+	 * varias-, asi que SIEMPRE se filtra tambien por idtienda. Sin eso se mezclan pedidos de
+	 * tiendas distintas.
 	 */
 	public static void completarTrazabilidadDidi(ArrayList<NovedadDidi> novedades, int idTienda)
 	{
@@ -3869,34 +3882,58 @@ public class PedidoDAO {
 		Connection con1 = con.obtenerConexionBDContact();
 		try
 		{
-			String consulta = "SELECT numposheader, MAX(idordencomercio) idorden, "
+			// 1. De que plataforma es y cual es su numero de orden alla.
+			String consultaPedido = "SELECT numposheader, MAX(idordencomercio) idorden, MAX(origen) origen "
+					+ " FROM pedido WHERE idtienda = " + idTienda
+					+ " AND numposheader IN (" + ids.toString() + ")"
+					+ " AND idordencomercio IS NOT NULL GROUP BY numposheader";
+			Statement stmPedido = con1.createStatement();
+			ResultSet rsPedido = stmPedido.executeQuery(consultaPedido);
+			java.util.HashMap<Integer, String[]> datosPedido = new java.util.HashMap<Integer, String[]>();
+			while (rsPedido.next()) {
+				datosPedido.put(Integer.valueOf(rsPedido.getInt("numposheader")),
+						new String[] { rsPedido.getString("idorden"), rsPedido.getString("origen") });
+			}
+			rsPedido.close();
+			stmPedido.close();
+
+			// 2. Que eventos nos mando DiDi y si le llegaron a la tienda. Esto es solo de DiDi.
+			String consultaEventos = "SELECT numposheader, "
 					+ " GROUP_CONCAT(DISTINCT delivery_status ORDER BY delivery_status) eventos, "
 					+ " MAX(CASE WHEN entregado = 0 THEN 1 ELSE 0 END) fallo "
 					+ " FROM didi_estado_pendiente WHERE idtienda = " + idTienda
 					+ " AND numposheader IN (" + ids.toString() + ") GROUP BY numposheader";
-			Statement stm = con1.createStatement();
-			ResultSet rs = stm.executeQuery(consulta);
-			java.util.HashMap<Integer, String[]> porPedido = new java.util.HashMap<Integer, String[]>();
-			while (rs.next()) {
-				porPedido.put(Integer.valueOf(rs.getInt("numposheader")),
-						new String[] { rs.getString("idorden"), rs.getString("eventos"),
-								String.valueOf(rs.getInt("fallo")) });
+			Statement stmEventos = con1.createStatement();
+			ResultSet rsEventos = stmEventos.executeQuery(consultaEventos);
+			java.util.HashMap<Integer, String[]> datosEventos = new java.util.HashMap<Integer, String[]>();
+			while (rsEventos.next()) {
+				datosEventos.put(Integer.valueOf(rsEventos.getInt("numposheader")),
+						new String[] { rsEventos.getString("eventos"), String.valueOf(rsEventos.getInt("fallo")) });
 			}
-			rs.close();
-			stm.close();
+			rsEventos.close();
+			stmEventos.close();
 			con1.close();
+
 			for (int i = 0; i < novedades.size(); i++) {
 				NovedadDidi nov = novedades.get(i);
-				String[] datos = porPedido.get(Integer.valueOf(nov.getIdPedidoTienda()));
-				if (datos == null) {
-					//Que no aparezca aqui es informacion, no un vacio: quiere decir que la
-					//plataforma NUNCA nos mando un cambio de estado para ese pedido.
-					nov.setEventosRecibidos("ninguno");
-					continue;
+				Integer llave = Integer.valueOf(nov.getIdPedidoTienda());
+
+				String[] ped = datosPedido.get(llave);
+				if (ped != null) {
+					nov.setIdOrdenComercio(ped[0] == null ? "" : ped[0]);
+					nov.setPlataforma(ped[1] == null ? "" : ped[1].trim());
 				}
-				nov.setIdOrdenComercio(datos[0] == null ? "" : datos[0]);
-				nov.setEventosRecibidos(datos[1] == null ? "ninguno" : datos[1]);
-				nov.setFalloEnvioATienda("1".equals(datos[2]));
+
+				String[] eve = datosEventos.get(llave);
+				if (eve == null) {
+					//Que no haya fila es informacion, no un vacio: quiere decir que la
+					//plataforma nunca nos mando un cambio de estado para ese pedido. En Rappi
+					//es lo normal, porque esa tabla no es suya.
+					nov.setEventosRecibidos("ninguno");
+				} else {
+					nov.setEventosRecibidos(eve[0] == null ? "ninguno" : eve[0]);
+					nov.setFalloEnvioATienda("1".equals(eve[1]));
+				}
 			}
 		}
 		catch (Exception e){
