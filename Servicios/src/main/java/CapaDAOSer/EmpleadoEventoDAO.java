@@ -16,6 +16,21 @@ import ModeloSer.Usuario;
 
 public class EmpleadoEventoDAO {
 	
+	/** Cierra la conexion sin que un fallo al cerrar cambie el resultado de la operacion. */
+	private static void cerrar(Connection con)
+	{
+		if(con != null)
+		{
+			try
+			{
+				con.close();
+			}catch(Exception e)
+			{
+				System.out.println("EmpleadoEventoDAO.cerrar: " + e.toString());
+			}
+		}
+	}
+	
 	
 	/**
 	 * Método de base para la insercion de los eventos en la base de datos centralizada
@@ -36,15 +51,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
@@ -68,15 +81,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
@@ -102,15 +113,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
@@ -129,15 +138,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
@@ -177,15 +184,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
@@ -205,15 +210,13 @@ public class EmpleadoEventoDAO {
 		}
 		catch (Exception e){
 			System.out.println(e.toString());
-			try
-			{
-				con1.close();
-				return(false);
-			}catch(Exception e1)
-			{
-				return(false);
-			}
-			
+			return(false);
+		}
+		finally
+		{
+			//Se cierra SIEMPRE. Antes solo se cerraba si habia error y la replica dejaba una
+			//conexion abierta por cada marca, hasta llenar el tope del MySQL de la tienda.
+			cerrar(con1);
 		}
 		
 	}
