@@ -3583,6 +3583,14 @@ public class PedidoDAO {
 		 * @param url
 		 * @return
 		 */
+		/**
+		 * Las novedades de plataforma del dia en una tienda.
+		 *
+		 * OJO: antes esto filtraba solo 'SE QUEDO EN ESTADO ESPERA' y dejaba por fuera
+		 * 'SIN ENTREGAR POR DOMICILIARIO', que el POS guarda desde siempre y resulta ser la
+		 * MAS frecuente (15 contra 7 en Manrique Piloto, 14 dias de noviembre de 2026). O sea
+		 * que el informe estaba ciego a mas de la mitad de los casos. Ahora trae las dos.
+		 */
 		public static ArrayList<NovedadDidi> obtenerNovedadesDidi(String fecha , String url)
 		{
 			ConexionBaseDatos con = new ConexionBaseDatos();
@@ -3592,7 +3600,7 @@ public class PedidoDAO {
 			try
 			{
 				Statement stm = con1.createStatement();
-				String consulta = "SELECT a.idpedidotienda, a.novedad, IFNULL((SELECT SUM(b.valortotal) FROM detalle_pedido b WHERE b.idpedidotienda = a.idpedidotienda AND b.idmotivoanulacion IS NOT NULL),0) AS anulacion, IFNULL((SELECT SUM(d.descuentopesos)  FROM pedido_descuento d WHERE d.idpedido = a.idpedidotienda),0) AS descuento, (SELECT e.total_neto FROM pedido e WHERE e.idpedidotienda = a.idpedidotienda) as total_pedido FROM pedido_novedad_plataforma a, pedido z WHERE a.idpedidotienda = z.idpedidotienda AND  novedad = 'PEDIDO DE PLATAFORMA SE QUEDO EN ESTADO ESPERA' AND z.fechapedido = '" + fecha + "' GROUP BY a.idpedidotienda, a.novedad"; 
+				String consulta = "SELECT a.idpedidotienda, a.novedad, IFNULL((SELECT SUM(b.valortotal) FROM detalle_pedido b WHERE b.idpedidotienda = a.idpedidotienda AND b.idmotivoanulacion IS NOT NULL),0) AS anulacion, IFNULL((SELECT SUM(d.descuentopesos)  FROM pedido_descuento d WHERE d.idpedido = a.idpedidotienda),0) AS descuento, (SELECT e.total_neto FROM pedido e WHERE e.idpedidotienda = a.idpedidotienda) as total_pedido FROM pedido_novedad_plataforma a, pedido z WHERE a.idpedidotienda = z.idpedidotienda AND a.novedad IN ('PEDIDO DE PLATAFORMA SE QUEDO EN ESTADO ESPERA','PEDIDO DE PLATAFORMA SIN ENTREGAR POR DOMICILIARIO') AND z.fechapedido = '" + fecha + "' GROUP BY a.idpedidotienda, a.novedad"; 
 				ResultSet rs = stm.executeQuery(consulta);
 				int idPedidoTienda;
 				String novedad;
@@ -3832,4 +3840,68 @@ public class PedidoDAO {
 			return(resultado);
 		}
 			
+
+	/**
+	 * Le pega a cada novedad lo que sabemos en el central: el numero de orden de DiDi, que
+	 * eventos nos mando la plataforma y si algun cambio no alcanzo a llegarle a la tienda.
+	 *
+	 * POR QUE: la novedad la escribe el POS en la tienda y solo dice "a este pedido hubo que
+	 * avanzarlo a mano". El por que vive en el central, en didi_estado_pendiente. Sin este
+	 * cruce no hay forma de distinguir un aviso que no llego de un pedido que la plataforma
+	 * tiene cancelado, que es toda la gracia del informe.
+	 *
+	 * El numero de orden que deja aqui es ademas lo que permite preguntarle despues a la
+	 * API de DiDi por el estado real.
+	 */
+	public static void completarTrazabilidadDidi(ArrayList<NovedadDidi> novedades, int idTienda)
+	{
+		if (novedades == null || novedades.isEmpty()) {
+			return;
+		}
+		StringBuilder ids = new StringBuilder();
+		for (int i = 0; i < novedades.size(); i++) {
+			if (ids.length() > 0) {
+				ids.append(",");
+			}
+			ids.append(novedades.get(i).getIdPedidoTienda());
+		}
+		ConexionBaseDatos con = new ConexionBaseDatos();
+		Connection con1 = con.obtenerConexionBDContact();
+		try
+		{
+			String consulta = "SELECT numposheader, MAX(idordencomercio) idorden, "
+					+ " GROUP_CONCAT(DISTINCT delivery_status ORDER BY delivery_status) eventos, "
+					+ " MAX(CASE WHEN entregado = 0 THEN 1 ELSE 0 END) fallo "
+					+ " FROM didi_estado_pendiente WHERE idtienda = " + idTienda
+					+ " AND numposheader IN (" + ids.toString() + ") GROUP BY numposheader";
+			Statement stm = con1.createStatement();
+			ResultSet rs = stm.executeQuery(consulta);
+			java.util.HashMap<Integer, String[]> porPedido = new java.util.HashMap<Integer, String[]>();
+			while (rs.next()) {
+				porPedido.put(Integer.valueOf(rs.getInt("numposheader")),
+						new String[] { rs.getString("idorden"), rs.getString("eventos"),
+								String.valueOf(rs.getInt("fallo")) });
+			}
+			rs.close();
+			stm.close();
+			con1.close();
+			for (int i = 0; i < novedades.size(); i++) {
+				NovedadDidi nov = novedades.get(i);
+				String[] datos = porPedido.get(Integer.valueOf(nov.getIdPedidoTienda()));
+				if (datos == null) {
+					//Que no aparezca aqui es informacion, no un vacio: quiere decir que la
+					//plataforma NUNCA nos mando un cambio de estado para ese pedido.
+					nov.setEventosRecibidos("ninguno");
+					continue;
+				}
+				nov.setIdOrdenComercio(datos[0] == null ? "" : datos[0]);
+				nov.setEventosRecibidos(datos[1] == null ? "ninguno" : datos[1]);
+				nov.setFalloEnvioATienda("1".equals(datos[2]));
+			}
+		}
+		catch (Exception e){
+			System.out.println("Error-completarTrazabilidadDidi: " + e.toString());
+			try { con1.close(); } catch (Exception ex) {}
+		}
+	}
 }
