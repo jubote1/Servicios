@@ -26,8 +26,8 @@ import utilidadesSer.CorreoReenvioPagoVirtual;
  *
  * QUE HACE ESTE
  *
- * Una vez al dia mira los reenvios de AYER, y para cada uno que salio a la tienda
- * con pago virtual sin pagar va a buscar si la plata aparecio: en la pasarela
+ * Una vez al dia mira los pedidos de AYER que salieron a la tienda con pago virtual sin
+ * pagar, y para cada uno va a buscar si la plata aparecio: en la pasarela
  * (log_evento_wompi), en el central (fechapagovirtual) o en la tienda (que el
  * cajero lo haya cerrado con efectivo o tarjeta, que es lo que mas pasa).
  *
@@ -37,9 +37,9 @@ import utilidadesSer.CorreoReenvioPagoVirtual;
  *
  * CUANDO CORRE
  *
- * A las 11:30 del dia siguiente, por crontab. A esa hora las tiendas ya estan
- * encendidas (abren cerca del mediodia y el POS queda arriba antes), que es lo que
- * hace falta para poder preguntarles como cerraron el pedido.
+ * A las 18:30 del dia siguiente, por crontab. Tiene que ser cuando las tiendas ya
+ * estan encendidas, que es lo que hace falta para poder preguntarles como cerraron el
+ * pedido.
  *
  * SI NO HAY NADA QUE CONTAR, NO MANDA CORREO. Es la leccion del correo anterior:
  * un informe que llega todos los dias con lo mismo deja de leerse.
@@ -68,19 +68,12 @@ public class ReporteDiarioReenvioPagoVirtual {
 	public static void ejecutar(final String fecha) {
 		final ArrayList<ReenvioPedido> reenvios = ReenvioPedidoDAO.obtenerReenviosDelDia(fecha);
 
-		int deRiesgo = 0;
-		for (int i = 0; i < reenvios.size(); i++) {
-			if (reenvios.get(i).isDeRiesgo()) {
-				deRiesgo++;
-			}
-		}
+		final ArrayList<ReenvioPedido> arrastre = pendientesAnteriores(fecha, reenvios);
 
-		final ArrayList<ReenvioPedido> arrastre = pendientesAnteriores(fecha);
-
-		System.out.println("Reenvios del " + fecha + ": " + reenvios.size() + ", de riesgo: " + deRiesgo
+		System.out.println("Pagos virtuales enviados sin pago el " + fecha + ": " + reenvios.size()
 				+ ", pendientes de dias anteriores: " + arrastre.size());
 
-		if (deRiesgo == 0 && arrastre.isEmpty()) {
+		if (reenvios.isEmpty() && arrastre.isEmpty()) {
 			System.out.println("No hay nada que reportar, no se manda correo.");
 			return;
 		}
@@ -97,7 +90,7 @@ public class ReporteDiarioReenvioPagoVirtual {
 		final CorreoElectronico infoCorreo = ControladorEnvioCorreo.recuperarCorreo("CUENTACORREOREPORTES",
 				"CLAVECORREOREPORTE");
 		final Correo correo = new Correo();
-		correo.setAsunto("Reenvios de pago virtual a tienda - " + fecha);
+		correo.setAsunto("Pagos virtuales sin pagar enviados a tienda - " + fecha);
 		correo.setUsuarioCorreo(infoCorreo.getCuentaCorreo());
 		correo.setContrasena(infoCorreo.getClaveCorreo());
 		correo.setMensaje(cuerpo);
@@ -118,7 +111,8 @@ public class ReporteDiarioReenvioPagoVirtual {
 	 * Se arrastran {@value #DIAS_ARRASTRE} dias: pasado ese tiempo el caso ya no es
 	 * un pendiente del dia a dia sino algo que toca revisar aparte.
 	 */
-	private static ArrayList<ReenvioPedido> pendientesAnteriores(final String fecha) {
+	private static ArrayList<ReenvioPedido> pendientesAnteriores(final String fecha,
+			final ArrayList<ReenvioPedido> delDia) {
 		final ArrayList<ReenvioPedido> pendientes = new ArrayList<ReenvioPedido>();
 		try {
 			final SimpleDateFormat formatoFecha = new SimpleDateFormat("yyyy-MM-dd");
@@ -132,7 +126,8 @@ public class ReporteDiarioReenvioPagoVirtual {
 			final ArrayList<ReenvioPedido> anteriores = ReenvioPedidoDAO.obtenerReenviosEntre(desde, hasta);
 			for (int i = 0; i < anteriores.size(); i++) {
 				final ReenvioPedido r = anteriores.get(i);
-				if (!r.isDeRiesgo()) {
+				// Si se volvio a enviar el dia revisado ya sale arriba: no se repite.
+				if (!r.isDeRiesgo() || estaEn(delDia, r.getIdPedido())) {
 					continue;
 				}
 				final String veredicto = r.getVeredicto();
@@ -146,5 +141,14 @@ public class ReporteDiarioReenvioPagoVirtual {
 			System.out.println("No se pudieron traer los pendientes anteriores: " + e.toString());
 		}
 		return (pendientes);
+	}
+
+	private static boolean estaEn(final ArrayList<ReenvioPedido> lista, final int idPedido) {
+		for (int i = 0; i < lista.size(); i++) {
+			if (lista.get(i).getIdPedido() == idPedido) {
+				return (true);
+			}
+		}
+		return (false);
 	}
 }

@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import ModeloSer.ReenvioPedido;
 
 /**
- * El correo diario de reenvios de pago virtual.
+ * El correo diario de pagos virtuales enviados a la tienda sin pago.
  *
  * La idea del correo es que se pueda leer en veinte segundos y que deje claro lo
  * unico que importa: de los pedidos que salieron a la tienda sin que existiera el
@@ -14,9 +14,9 @@ import ModeloSer.ReenvioPedido;
  * Reemplaza al correo de "Antifraude" que salia uno por reenvio, disparaba en el
  * 93,6% de los casos y no decia nada que se pudiera accionar.
  *
- * Primero va el bloque de los casos sin rastro -que es donde hay que mirar- y
- * despues el resto, como respaldo. Si no hay ningun caso de riesgo el correo
- * tampoco se manda: ver ReporteDiarioReenvioPagoVirtual.
+ * Solo lista esos casos. Antes traia ademas "los demas reenvios del dia", mas de cien
+ * filas que no eran novedad (primeros envios en efectivo) y hacian ver el dia grave.
+ * Si no hay casos ni pendientes el correo no se manda: ver ReporteDiarioReenvioPagoVirtual.
  */
 public final class CorreoReenvioPagoVirtual {
 
@@ -60,36 +60,35 @@ public final class CorreoReenvioPagoVirtual {
 		}
 
 		final StringBuilder sb = new StringBuilder();
-		sb.append(CorreoHtml.abrir("REENVIOS DE PAGO VIRTUAL",
-				"Pedidos que salieron a la tienda sin pago registrado", 900));
+		sb.append(CorreoHtml.abrir("PAGOS VIRTUALES SIN PAGAR",
+				"Pedidos de pago virtual enviados a la tienda sin que el pago estuviera registrado", 900));
 
 		sb.append("<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid ")
 				.append(CorreoHtml.AZUL)
 				.append(";border-radius:6px;padding:12px 16px;margin-bottom:20px;font-size:13px;color:#334155;\">");
-		sb.append("Dia revisado: <strong>").append(CorreoHtml.h(fecha)).append("</strong>");
-		sb.append(" &nbsp;&middot;&nbsp; ").append(reenvios.size()).append(" reenvio(s) en total, ")
-				.append(riesgo).append(" de ellos a la tienda con pago virtual sin pagar.");
+		sb.append("D&#237;a revisado: <strong>").append(CorreoHtml.h(fecha)).append("</strong>");
+		sb.append(" &nbsp;&middot;&nbsp; ").append(riesgo == 0 ? "ning&#250;n pedido nuevo ese d&#237;a."
+				: riesgo + " pedido(s) por " + CorreoHtml.h(CorreoHtml.pesos(valorRiesgo)) + ".");
 		sb.append("</div>");
 
 		// Las cuatro cifras que resumen el dia.
 		sb.append("<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" ")
 				.append("style=\"border-collapse:separate;border-spacing:8px 0;margin-bottom:22px;\"><tr>");
-		sb.append(tarjeta("A revisar", String.valueOf(riesgo), CorreoHtml.pesos(valorRiesgo), CorreoHtml.AZUL));
+		sb.append(tarjeta("Enviados sin pago", String.valueOf(riesgo), CorreoHtml.pesos(valorRiesgo), CorreoHtml.AZUL));
 		sb.append(tarjeta("Sin rastro de pago", String.valueOf(sinRastro), CorreoHtml.pesos(valorSinRastro),
 				CorreoHtml.ROJO));
-		sb.append(tarjeta("Concilia", String.valueOf(concilia), "el dinero aparecio", "#1b7f3b"));
-		sb.append(tarjeta("Falta dato", String.valueOf(sinDato), "tienda sin responder", CorreoHtml.GRIS));
+		sb.append(tarjeta("Concilia", String.valueOf(concilia), "el dinero apareció", "#1b7f3b"));
+		sb.append(tarjeta("Falta dato", String.valueOf(sinDato), "no se pudo verificar", CorreoHtml.GRIS));
 		sb.append("</tr></table>");
 
 		if (sinRastro > 0) {
 			sb.append(CorreoHtml.aviso("Hay " + sinRastro + " pedido(s) por " + CorreoHtml.pesos(valorSinRastro)
-					+ " que salieron a la tienda, se cerraron como pago virtual y no tienen ningun rastro de "
-					+ "cobro: ni evento de la pasarela, ni pago en el central, ni otra forma de pago en la "
-					+ "tienda. Son los que hay que preguntar."));
+					+ " que salieron a la tienda y no tienen ningún rastro de "
+					+ "cobro: ni pago aprobado en ninguno de sus links, ni pago en el central, ni otra forma "
+					+ "de pago en la tienda. Son los que hay que preguntar."));
 		}
 
-		sb.append(tabla("Pedidos a revisar (fueron a la tienda con pago virtual sin pagar)", reenvios, true));
-		sb.append(tabla("Los demas reenvios del dia", reenvios, false));
+		sb.append(tabla("Pedidos del día", reenvios));
 
 		if (arrastre != null && !arrastre.isEmpty()) {
 			double valorArrastre = 0;
@@ -99,30 +98,26 @@ public final class CorreoReenvioPagoVirtual {
 			sb.append("<div style=\"border-left:5px solid ").append(CorreoHtml.AMARILLO)
 					.append(";background:#fff8e1;color:#6b5600;padding:12px 14px;font-size:13px;")
 					.append("margin:4px 0 14px;\">")
-					.append("Vienen de dias anteriores y todavia no aparece el pago: ")
+					.append("Vienen de d&#237;as anteriores y todav&#237;a no aparece el pago: ")
 					.append(arrastre.size()).append(" pedido(s) por ")
 					.append(CorreoHtml.h(CorreoHtml.pesos(valorArrastre)))
-					.append(". Se vuelven a mirar cada dia hasta que concilien.")
+					.append(". Se vuelven a mirar cada d&#237;a, hasta por 7 d&#237;as.")
 					.append("</div>");
-			sb.append(tabla("Pendientes de dias anteriores", arrastre, true));
+			sb.append(tabla("Pendientes de días anteriores", arrastre));
 		}
 
 		// Texto plano: CorreoHtml.cerrar escapa lo que recibe, asi que una entidad
 		// HTML aqui saldria escrita tal cual en el pie del correo.
-		sb.append(CorreoHtml.cerrar("Informe automatico diario - Servicios Pizza Americana"));
+		sb.append(CorreoHtml.cerrar("Informe automático diario - Servicios Pizza Americana"));
 		return (sb.toString());
 	}
 
-	/**
-	 * La tabla del cuerpo. `soloRiesgo` separa los dos bloques: arriba los que
-	 * importan, abajo el resto para poder mirar quien reenvia y cuanto.
-	 */
-	private static String tabla(final String titulo, final ArrayList<ReenvioPedido> reenvios,
-			final boolean soloRiesgo) {
+	/** La tabla del cuerpo: solo los de riesgo. */
+	private static String tabla(final String titulo, final ArrayList<ReenvioPedido> reenvios) {
 
 		final ArrayList<ReenvioPedido> filas = new ArrayList<ReenvioPedido>();
 		for (int i = 0; i < reenvios.size(); i++) {
-			if (reenvios.get(i).isDeRiesgo() == soloRiesgo) {
+			if (reenvios.get(i).isDeRiesgo()) {
 				filas.add(reenvios.get(i));
 			}
 		}
@@ -136,7 +131,7 @@ public final class CorreoReenvioPagoVirtual {
 		// tienda en segunda linea) y alinean a la derecha todo menos la primera
 		// columna, que para una explicacion escrita a mano se lee pesimo.
 		final String[] encabezados = { "Pedido", "Tienda", "Hora", "Asesor", "Valor",
-				soloRiesgo ? "Que explico el asesor" : "Explicacion", "Que se encontro", "Veredicto" };
+				"Qué explicó el asesor", "Qué se encontró", "Veredicto" };
 		final String[] alineacion = { "left", "left", "left", "left", "right", "left", "left", "left" };
 
 		final StringBuilder sb = new StringBuilder();
@@ -154,7 +149,7 @@ public final class CorreoReenvioPagoVirtual {
 		for (int i = 0; i < filas.size(); i++) {
 			final ReenvioPedido r = filas.get(i);
 			final String explicacion = r.getExplicacion().isEmpty()
-					? "<span style=\"color:#94a3b8;\">(no se pidio)</span>"
+					? "<span style=\"color:#94a3b8;\">(sin explicaci&#243;n)</span>"
 					: CorreoHtml.h(r.getExplicacion());
 			String pedido = CorreoHtml.h(String.valueOf(r.getIdPedido()));
 			if (r.getIdPedidoTienda() > 0) {

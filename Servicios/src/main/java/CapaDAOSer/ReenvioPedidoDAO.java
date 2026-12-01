@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -13,7 +14,12 @@ import ConexionSer.ConexionBaseDatos;
 import ModeloSer.ReenvioPedido;
 
 /**
- * Los reenvios de un dia, y la busqueda de que paso con cada uno.
+ * Los pagos virtuales que salieron a la tienda sin estar pagos en un dia, y la busqueda
+ * de que paso con cada uno.
+ *
+ * `pedido_reenvio` anota TODO envio manual -incluido el primer envio de los pedidos en
+ * efectivo de la tienda virtual y la app-, asi que aqui solo se leen los de pago virtual
+ * enviados sin pago: lo demas no es novedad.
  *
  * POR QUE EXISTE ESTE PROCESO
  *
@@ -50,8 +56,12 @@ public class ReenvioPedidoDAO {
 	/** La forma de pago virtual en la tienda; el resto significa que alguien cobro. */
 	private static final String FORMA_VIRTUAL = "PAG-VIRTUAL";
 
+	/** El link compartido del datafono virtual: un APPROVED alli no dice nada de un pedido. */
+	private static final String LINK_COMPARTIDO = "VPOS_MmLnoT";
+
 	/**
-	 * Todos los reenvios de un dia, ya con el rastro de pago buscado.
+	 * Los pagos virtuales enviados sin pago en un dia, ya con el rastro de pago buscado.
+	 * Una sola entrada por pedido, aunque se haya enviado varias veces.
 	 *
 	 * La fecha llega en aaaa-MM-dd.
 	 */
@@ -76,18 +86,18 @@ public class ReenvioPedidoDAO {
 	/**
 	 * La parte que se resuelve sin salir del central.
 	 *
-	 * El cruce con log_evento_wompi va por `r.idlink` y NO por `p.idlink`: las tres
-	 * columnas son utf8mb3, pero `pedido.idlink` es utf8mb3_general_ci mientras que
-	 * `log_evento_wompi.id_link` es utf8mb3_unicode_ci, y MySQL rechaza el `=` entre
-	 * ellas ("Illegal mix of collations"). `pedido_reenvio.idlink` se creo con la
-	 * collation de log_evento_wompi justamente para que este cruce sea directo y use
-	 * el indice, sin un CONVERT() que lo tumbaria. Ver [[collation-idlink-wompi]].
+	 * El pago se busca en TODOS los links del pedido y no solo en el que tenia al enviarlo:
+	 * al renotificar al cliente se genera un link nuevo, y quien pago por otro quedaba
+	 * como "sin rastro". Los links salen de `pedido_reenvio`, de `pedido` y del historial
+	 * `pedido_idlink`.
 	 *
-	 * De paso es mas fiel: la bitacora guarda el link que habia EN EL MOMENTO del
-	 * reenvio, que es el que corresponde preguntarle a la pasarela.
+	 * Se juntan aqui y se le preguntan a Wompi como parametros, y no con un JOIN, porque
+	 * `pedido.idlink` es utf8mb3_general_ci y `log_evento_wompi.id_link` es
+	 * utf8mb3_unicode_ci: MySQL rechaza el `=` entre columnas. Con parametros usa el
+	 * indice sin CONVERT(). Ver [[collation-idlink-wompi]].
 	 */
 	private static ArrayList<ReenvioPedido> cargarDelCentral(final String desde, final String hasta) {
-		final ArrayList<ReenvioPedido> lista = new ArrayList<ReenvioPedido>();
+		final LinkedHashMap<Integer, ReenvioPedido> porPedido = new LinkedHashMap<Integer, ReenvioPedido>();
 		final ConexionBaseDatos con = new ConexionBaseDatos();
 		Connection con1 = null;
 		try {
@@ -98,28 +108,15 @@ public class ReenvioPedidoDAO {
 					+ " DATE_FORMAT(r.fecha_hora, '%d/%m %H:%i') AS cuando,"
 					+ " IFNULL(t.nombre,'') AS tienda,"
 					+ " IFNULL(p.numposheader,0) AS numposheader,"
-					+ " r.idlink,"
+					+ " r.idlink, IFNULL(p.idlink,'') AS link_actual,"
 					+ " (p.fechapagovirtual IS NOT NULL) AS pagado_hoy,"
-					+ " IFNULL(DATE_FORMAT(p.fechapagovirtual,'%d/%m %H:%i'),'') AS cuando_pago,"
-					// El IF de afuera evita que un reenvio sin link (no era pago virtual)
-					// termine contando las filas que log_evento_wompi deja con id_link
-					// vacio o en cero.
-					+ " IF(r.idlink = '', 0,"
-					+ "   (SELECT COUNT(*) FROM log_evento_wompi w WHERE w.id_link = r.idlink)) AS eventos_wompi,"
-					// Solo los APPROVED son cobro. Un DECLINED es justo lo contrario, y de
-					// esos hay miles: ver ReenvioPedido.hayCobro.
-					+ " IF(r.idlink = '', 0,"
-					+ "   (SELECT COUNT(*) FROM log_evento_wompi wa WHERE wa.id_link = r.idlink"
-					+ "     AND wa.estado = 'APPROVED')) AS eventos_aprobados,"
-					+ " IFNULL((SELECT CONCAT(w2.evento,' / ',w2.estado,' / ',"
-					+ "         DATE_FORMAT(w2.fecha_hora,'%d/%m %H:%i'))"
-					+ "    FROM log_evento_wompi w2 WHERE w2.id_link = r.idlink AND r.idlink <> ''"
-					+ "   ORDER BY w2.fecha_hora DESC LIMIT 1),'') AS ultimo_wompi"
+					+ " IFNULL(DATE_FORMAT(p.fechapagovirtual,'%d/%m %H:%i'),'') AS cuando_pago"
 					+ " FROM pedido_reenvio r"
 					+ " INNER JOIN pedido p ON p.idpedido = r.idpedido"
 					+ " LEFT JOIN tienda t ON t.idtienda = r.idtienda"
-					+ " WHERE DATE(r.fecha_hora) BETWEEN ? AND ?"
-					+ " ORDER BY r.fecha_hora";
+					+ " WHERE r.fecha_hora >= ? AND r.fecha_hora < DATE_ADD(?, INTERVAL 1 DAY)"
+					+ " AND r.envio_tienda = 'S' AND r.pago_virtual = 'S' AND r.pagado_al_reenvio = 'N'"
+					+ " ORDER BY r.fecha_hora, r.id";
 
 			final PreparedStatement pst = con1.prepareStatement(consulta);
 			pst.setString(1, desde);
@@ -140,21 +137,98 @@ public class ReenvioPedidoDAO {
 				r.setValor(rs.getDouble("valor"));
 				r.setIdLink(rs.getString("idlink"));
 				r.setExplicacion(rs.getString("explicacion"));
-				r.setEventosWompi(rs.getInt("eventos_wompi"));
-				r.setEventosWompiAprobados(rs.getInt("eventos_aprobados"));
-				r.setUltimoWompi(rs.getString("ultimo_wompi"));
 				r.setPagadoHoy(rs.getInt("pagado_hoy") == 1);
 				r.setCuandoPago(rs.getString("cuando_pago"));
-				lista.add(r);
+				agregarLink(r, rs.getString("idlink"));
+				agregarLink(r, rs.getString("link_actual"));
+
+				// Un pedido enviado dos veces es UN caso: queda el ultimo envio, con lo
+				// explicado en todos. Contarlo dos veces sumaba dos veces la misma plata.
+				final ReenvioPedido anterior = porPedido.put(Integer.valueOf(r.getIdPedido()), r);
+				if (anterior != null) {
+					r.sumarEnvioAnterior(anterior);
+				}
 			}
 			rs.close();
 			pst.close();
+
+			for (final ReenvioPedido r : porPedido.values()) {
+				buscarEnWompi(con1, r);
+			}
 			con1.close();
 		} catch (final Exception e) {
 			System.out.println("Error leyendo los reenvios del dia: " + e.toString());
 			cerrar(con1);
 		}
-		return (lista);
+		return (new ArrayList<ReenvioPedido>(porPedido.values()));
+	}
+
+	private static void agregarLink(final ReenvioPedido r, final String link) {
+		if (link == null) {
+			return;
+		}
+		final String limpio = link.trim();
+		if (limpio.length() == 0 || "0".equals(limpio) || LINK_COMPARTIDO.equals(limpio)) {
+			return;
+		}
+		r.getLinks().add(limpio);
+	}
+
+	/**
+	 * Lo que la pasarela vio con cualquiera de los links del pedido.
+	 *
+	 * Solo los APPROVED son cobro (un DECLINED es justo lo contrario, y de esos hay miles).
+	 * Si la consulta falla se marca: no es lo mismo "no hay pago" que "no se pudo mirar".
+	 */
+	private static void buscarEnWompi(final Connection con1, final ReenvioPedido r) {
+		try {
+			final PreparedStatement historial = con1.prepareStatement(
+					"SELECT idlink FROM pedido_idlink WHERE idpedido = ?");
+			historial.setInt(1, r.getIdPedido());
+			final ResultSet rsHistorial = historial.executeQuery();
+			while (rsHistorial.next()) {
+				agregarLink(r, rsHistorial.getString("idlink"));
+			}
+			rsHistorial.close();
+			historial.close();
+
+			if (r.getLinks().isEmpty()) {
+				return;
+			}
+			final StringBuilder marcas = new StringBuilder();
+			for (int i = 0; i < r.getLinks().size(); i++) {
+				marcas.append(i == 0 ? "?" : ",?");
+			}
+			final PreparedStatement eventos = con1.prepareStatement(
+					"SELECT evento, estado, DATE_FORMAT(fecha_hora,'%d/%m %H:%i') AS cuando"
+							+ " FROM log_evento_wompi WHERE id_link IN (" + marcas.toString() + ")"
+							+ " ORDER BY fecha_hora, idlog_evento_wompi");
+			int posicion = 1;
+			for (final String link : r.getLinks()) {
+				eventos.setString(posicion++, link);
+			}
+			final ResultSet rs = eventos.executeQuery();
+			int total = 0;
+			int aprobados = 0;
+			String ultimo = "";
+			String ultimoAprobado = "";
+			while (rs.next()) {
+				total++;
+				ultimo = rs.getString("evento") + " / " + rs.getString("estado") + " / " + rs.getString("cuando");
+				if ("APPROVED".equalsIgnoreCase(rs.getString("estado"))) {
+					aprobados++;
+					ultimoAprobado = ultimo;
+				}
+			}
+			rs.close();
+			eventos.close();
+			r.setEventosWompi(total);
+			r.setEventosWompiAprobados(aprobados);
+			r.setUltimoWompi(aprobados > 0 ? ultimoAprobado : ultimo);
+		} catch (final Exception e) {
+			System.out.println("No se pudo mirar Wompi para el pedido " + r.getIdPedido() + ": " + e.toString());
+			r.setWompiConsultado(false);
+		}
 	}
 
 	/**

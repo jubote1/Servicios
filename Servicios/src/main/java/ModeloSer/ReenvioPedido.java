@@ -48,6 +48,30 @@ public class ReenvioPedido {
 	private String estadoTienda = "";
 	private boolean anuladoEnTienda;
 	private String notaTienda = "";
+	/** Todos los links de pago que ha tenido el pedido. */
+	private final java.util.LinkedHashSet<String> links = new java.util.LinkedHashSet<String>();
+	/** False si no se pudo mirar la pasarela: no se puede afirmar que no haya pago. */
+	private boolean wompiConsultado = true;
+
+	public java.util.LinkedHashSet<String> getLinks() {
+		return (links);
+	}
+
+	public boolean isWompiConsultado() {
+		return (wompiConsultado);
+	}
+
+	public void setWompiConsultado(final boolean wompiConsultado) {
+		this.wompiConsultado = wompiConsultado;
+	}
+
+	/** Conserva los links y las explicaciones de un envio anterior del mismo pedido. */
+	public void sumarEnvioAnterior(final ReenvioPedido anterior) {
+		links.addAll(anterior.links);
+		if (!anterior.explicacion.isEmpty() && !anterior.explicacion.equals(explicacion)) {
+			explicacion = explicacion.isEmpty() ? anterior.explicacion : anterior.explicacion + " / " + explicacion;
+		}
+	}
 
 	public long getId() {
 		return (id);
@@ -278,7 +302,7 @@ public class ReenvioPedido {
 		if (hayCobro()) {
 			return (VEREDICTO_CONCILIA);
 		}
-		if (!datosTienda) {
+		if (!datosTienda || !wompiConsultado) {
 			return (VEREDICTO_SIN_DATO);
 		}
 		return (VEREDICTO_SIN_RASTRO);
@@ -290,13 +314,16 @@ public class ReenvioPedido {
 		if (pagadoHoy) {
 			sb.append("Central lo marco pago").append(cuandoPago.isEmpty() ? "" : " el " + cuandoPago);
 		}
-		if (eventosWompi > 0) {
+		if (!wompiConsultado) {
+			sb.append(sb.length() == 0 ? "" : " - ").append("no se pudo consultar Wompi");
+		} else if (eventosWompi > 0) {
 			sb.append(sb.length() == 0 ? "" : " - ").append("Wompi: ").append(ultimoWompi);
 			if (eventosWompiAprobados == 0) {
 				sb.append(" (ninguno aprobado)");
 			}
 		} else {
-			sb.append(sb.length() == 0 ? "" : " - ").append("sin eventos de Wompi");
+			sb.append(sb.length() == 0 ? "" : " - ").append("sin eventos de Wompi")
+					.append(links.size() > 1 ? " en sus " + links.size() + " links" : "");
 		}
 		if (!envioTienda) {
 			sb.append(" - no se envio a la tienda");
