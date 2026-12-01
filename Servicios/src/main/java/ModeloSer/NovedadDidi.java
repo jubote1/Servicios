@@ -72,6 +72,60 @@ public class NovedadDidi {
 	private boolean canceladoEnPlataforma;
 	private String fechaCierrePlataforma = "";
 
+	// Como quedo en la TIENDA. Sin esto el informe daba por hecho que un cancelado en la
+	// plataforma estaba cobrado en la tienda, sin haberlo mirado.
+	private String nombreTienda = "";
+	private String estadoTienda = "";
+	private boolean anuladoEnTienda;
+
+	public String getNombreTienda() {
+		return nombreTienda;
+	}
+
+	public void setNombreTienda(String nombreTienda) {
+		this.nombreTienda = nombreTienda == null ? "" : nombreTienda;
+	}
+
+	public String getEstadoTienda() {
+		return estadoTienda;
+	}
+
+	public void setEstadoTienda(String estadoTienda) {
+		this.estadoTienda = estadoTienda == null ? "" : estadoTienda;
+	}
+
+	public boolean isAnuladoEnTienda() {
+		return anuladoEnTienda;
+	}
+
+	public void setAnuladoEnTienda(boolean anuladoEnTienda) {
+		this.anuladoEnTienda = anuladoEnTienda;
+	}
+
+	/** Como quedo en la tienda, en palabras. */
+	public String getAnuladoEnTiendaTexto() {
+		if (anuladoEnTienda) {
+			return "Anulado";
+		}
+		return estadoTienda.isEmpty() ? "Sin estado" : estadoTienda;
+	}
+
+	/** True cuando la plataforma contesto como quedo la orden. */
+	public boolean isVerificado() {
+		return estadoPlataforma > 0;
+	}
+
+	/**
+	 * La plata que hay que cruzar con la plataforma: cancelada alla y vendida aca.
+	 *
+	 * total_neto YA viene con el descuento restado y sin lo anulado (el POS guarda
+	 * total_neto = valor - descuento). Antes se le volvian a restar los dos y la cifra
+	 * salia por debajo.
+	 */
+	public double getValorPorConciliar() {
+		return canceladoEnPlataforma && !anuladoEnTienda ? valorTotal : 0;
+	}
+
 	public String getPlataforma() {
 		return plataforma;
 	}
@@ -156,26 +210,29 @@ public class NovedadDidi {
 	}
 
 	/**
-	 * Como se debe leer el caso, en una frase. Es lo que va en el informe: el lector no
-	 * tiene por que cruzar columnas para entender que paso.
+	 * Que hacer con el caso, en una frase. Es lo que va en el informe: el lector no tiene
+	 * por que cruzar columnas para entender que paso.
 	 *
-	 * El orden importa. Lo mas grave primero: que la plataforma lo tenga cancelado
-	 * mientras la tienda lo cerro como entregado es plata por conciliar. Que este
-	 * entregado alla es solo un aviso que no llego, y es benigno.
+	 * El orden importa. Lo mas grave primero: cancelado en la plataforma y vendido en la
+	 * tienda es plata por conciliar. Cancelado NO es lo mismo que no pagado: eso se
+	 * confirma con la liquidacion de la plataforma.
 	 */
 	public String getLectura() {
 		if (canceladoEnPlataforma) {
-			return "OJO: la tienda lo cerro como entregado y la plataforma lo tiene CANCELADO";
+			return anuladoEnTienda ? "Cancelado y tambien anulado en la tienda: cuadra"
+					: "Vendido en la tienda y cancelado en la plataforma: revisar si lo pagan";
 		}
 		if (entregadoEnPlataforma) {
-			return "Quedo bien: la plataforma lo tiene entregado; solo no nos llego el aviso";
+			return anuladoEnTienda ? "La plataforma lo entregó y la tienda lo anuló: revisar"
+					: "Sin acción: solo faltó el aviso de la plataforma";
 		}
 		if (estadoPlataforma > 0) {
-			return "Sigue abierto en la plataforma: " + estadoPlataformaDescripcion;
+			return "Sigue abierto en la plataforma: revisar más tarde";
 		}
-		if (falloEnvioATienda) {
-			return "No pudimos avisarle a la tienda del cambio de estado";
+		if (idOrdenComercio == null || idOrdenComercio.isEmpty()) {
+			return "El central no tiene el número de orden de la plataforma";
 		}
-		return "No se pudo consultar en la plataforma";
+		return estadoPlataformaDescripcion.isEmpty() ? "No se pudo consultar en la plataforma"
+				: estadoPlataformaDescripcion;
 	}
 }

@@ -3595,39 +3595,52 @@ public class PedidoDAO {
 		{
 			ConexionBaseDatos con = new ConexionBaseDatos();
 			Connection con1 = con.obtenerConexionBDTiendaRemota(url);
-			ArrayList<NovedadDidi> novedades = new ArrayList();
-			NovedadDidi novedadTemp = new NovedadDidi();
+			// NULL y lista vacia NO son lo mismo: null es "la tienda no contesto" y el informe
+			// tiene que decirlo. Antes una tienda apagada se veia igual que una sin novedades.
+			if (con1 == null) {
+				return null;
+			}
+			ArrayList<NovedadDidi> novedades = new ArrayList<NovedadDidi>();
 			try
 			{
-				Statement stm = con1.createStatement();
-				String consulta = "SELECT a.idpedidotienda, a.novedad, IFNULL((SELECT SUM(b.valortotal) FROM detalle_pedido b WHERE b.idpedidotienda = a.idpedidotienda AND b.idmotivoanulacion IS NOT NULL),0) AS anulacion, IFNULL((SELECT SUM(d.descuentopesos)  FROM pedido_descuento d WHERE d.idpedido = a.idpedidotienda),0) AS descuento, (SELECT e.total_neto FROM pedido e WHERE e.idpedidotienda = a.idpedidotienda) as total_pedido FROM pedido_novedad_plataforma a, pedido z WHERE a.idpedidotienda = z.idpedidotienda AND a.novedad IN ('PEDIDO DE PLATAFORMA SE QUEDO EN ESTADO ESPERA','PEDIDO DE PLATAFORMA SIN ENTREGAR POR DOMICILIARIO') AND z.fechapedido = '" + fecha + "' GROUP BY a.idpedidotienda, a.novedad"; 
-				ResultSet rs = stm.executeQuery(consulta);
-				int idPedidoTienda;
-				String novedad;
-				double valorAnulacion;
-				double valorDescuento;
-				double valorTotal;
+				// UNA fila por pedido: un pedido puede tener las dos novedades, y listarlo dos
+				// veces inflaba los totales y sumaba dos veces la misma plata.
+				String consulta = "SELECT a.idpedidotienda, "
+						+ " GROUP_CONCAT(DISTINCT a.novedad ORDER BY a.novedad SEPARATOR '|') AS novedad, "
+						+ " IFNULL((SELECT SUM(b.valortotal) FROM detalle_pedido b WHERE b.idpedidotienda = a.idpedidotienda AND b.idmotivoanulacion IS NOT NULL),0) AS anulacion, "
+						+ " IFNULL((SELECT SUM(d.descuentopesos) FROM pedido_descuento d WHERE d.idpedido = a.idpedidotienda),0) AS descuento, "
+						+ " z.total_neto AS total_pedido, IFNULL(e.descripcion,'') AS estado_tienda, "
+						+ " IFNULL(z.idmotivoanulacion,0) AS motivo_anulacion "
+						+ " FROM pedido_novedad_plataforma a "
+						+ " INNER JOIN pedido z ON z.idpedidotienda = a.idpedidotienda "
+						+ " LEFT JOIN estado e ON e.idestado = z.idestado "
+						+ " WHERE a.novedad IN ('PEDIDO DE PLATAFORMA SE QUEDO EN ESTADO ESPERA','PEDIDO DE PLATAFORMA SIN ENTREGAR POR DOMICILIARIO') "
+						+ " AND z.fechapedido = ? "
+						+ " GROUP BY a.idpedidotienda, z.total_neto, e.descripcion, z.idmotivoanulacion "
+						+ " ORDER BY a.idpedidotienda";
+				PreparedStatement pst = con1.prepareStatement(consulta);
+				pst.setString(1, fecha);
+				ResultSet rs = pst.executeQuery();
 				while(rs.next()){
-					idPedidoTienda = rs.getInt("idpedidotienda");
-					novedad = rs.getString("novedad");
-					valorAnulacion = rs.getDouble("anulacion");
-					valorDescuento = rs.getDouble("descuento");
-					valorTotal = rs.getDouble("total_pedido");
-					novedadTemp = new NovedadDidi(idPedidoTienda, novedad, valorAnulacion, valorDescuento, valorTotal);
+					NovedadDidi novedadTemp = new NovedadDidi(rs.getInt("idpedidotienda"), rs.getString("novedad"),
+							rs.getDouble("anulacion"), rs.getDouble("descuento"), rs.getDouble("total_pedido"));
+					novedadTemp.setEstadoTienda(rs.getString("estado_tienda"));
+					novedadTemp.setAnuladoEnTienda(rs.getInt("motivo_anulacion") > 0 || rs.getDouble("total_pedido") <= 0);
 					novedades.add(novedadTemp);
 				}
 				rs.close();
-				stm.close();
+				pst.close();
 				con1.close();
 			}
 			catch (Exception e){
-				System.out.println(e.toString());
+				System.out.println("Error leyendo novedades en " + url + ": " + e.toString());
 				try
 				{
 					con1.close();
 				}catch(Exception e1)
 				{
 				}
+				return null;
 			}
 			return(novedades);
 		}
@@ -3866,10 +3879,10 @@ public class PedidoDAO {
 	 * varias-, asi que SIEMPRE se filtra tambien por idtienda. Sin eso se mezclan pedidos de
 	 * tiendas distintas.
 	 */
-	public static void completarTrazabilidadDidi(ArrayList<NovedadDidi> novedades, int idTienda)
+	public static String completarTrazabilidadDidi(ArrayList<NovedadDidi> novedades, int idTienda, String fecha)
 	{
 		if (novedades == null || novedades.isEmpty()) {
-			return;
+			return "";
 		}
 		StringBuilder ids = new StringBuilder();
 		for (int i = 0; i < novedades.size(); i++) {
@@ -3879,14 +3892,19 @@ public class PedidoDAO {
 			ids.append(novedades.get(i).getIdPedidoTienda());
 		}
 		ConexionBaseDatos con = new ConexionBaseDatos();
-		Connection con1 = con.obtenerConexionBDContact();
+		// OJO: tiene que ser la conexion LOCAL. obtenerConexionBDContact() apunta a una IP
+		// vieja (192.168.0.25) que no responde, y con eso TODAS las novedades salian "sin
+		// identificar" y nunca se llegaba a preguntarle a DiDi ni a Rappi.
+		Connection con1 = con.obtenerConexionBDContactLocal();
 		try
 		{
 			// 1. De que plataforma es y cual es su numero de orden alla.
 			String consultaPedido = "SELECT numposheader, MAX(idordencomercio) idorden, MAX(origen) origen "
 					+ " FROM pedido WHERE idtienda = " + idTienda
 					+ " AND numposheader IN (" + ids.toString() + ")"
-					+ " AND idordencomercio IS NOT NULL GROUP BY numposheader";
+					// Con la fecha para no cruzar con un numero igual de otra epoca.
+					+ " AND fechapedido BETWEEN DATE_SUB('" + fecha + "', INTERVAL 1 DAY) AND DATE_ADD('" + fecha + "', INTERVAL 1 DAY)"
+					+ " GROUP BY numposheader";
 			Statement stmPedido = con1.createStatement();
 			ResultSet rsPedido = stmPedido.executeQuery(consultaPedido);
 			java.util.HashMap<Integer, String[]> datosPedido = new java.util.HashMap<Integer, String[]>();
@@ -3920,7 +3938,8 @@ public class PedidoDAO {
 
 				String[] ped = datosPedido.get(llave);
 				if (ped != null) {
-					nov.setIdOrdenComercio(ped[0] == null ? "" : ped[0]);
+					// idordencomercio vale 0 cuando no hay orden de plataforma.
+					nov.setIdOrdenComercio(ped[0] == null || "0".equals(ped[0]) ? "" : ped[0]);
 					nov.setPlataforma(ped[1] == null ? "" : ped[1].trim());
 				}
 
@@ -3939,6 +3958,9 @@ public class PedidoDAO {
 		catch (Exception e){
 			System.out.println("Error-completarTrazabilidadDidi: " + e.toString());
 			try { con1.close(); } catch (Exception ex) {}
+			// Se devuelve el error para que el correo lo diga, en vez de callarlo.
+			return e.toString();
 		}
+		return "";
 	}
 }
