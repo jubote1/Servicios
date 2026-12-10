@@ -59,8 +59,9 @@ public class PedidoCtrl {
 	
 	public boolean reenviarPedidoJava(Pedido pedidoReenviar, String urlContactCenter, String tiendaKuno)
 	{
-		//Realizamos la invocación mediante el uso de HTTPCLIENT
-		HttpClient client = HttpClientBuilder.create().build();
+		//Cliente compartido, no uno nuevo por llamada: cada HttpClientBuilder.create()
+		//abre su propio pool y sus conexiones no se reciclan nunca.
+		HttpClient client = utilidadesCC.ClientesHttp.apache();
 		//Comenzamos con la finalización del pedido en el contact center
 		//Este valor es cero si el cliente ya existia y 1 si es creado
 		//Traemos este valor con base en el memcode
@@ -143,16 +144,29 @@ public class PedidoCtrl {
 	    			StringBuffer retornoFinal = new StringBuffer();
 	    			//Se realiza la ejecución del servicio de finalizar pedido
 	    			HttpResponse responseFinal = client.execute(requestFinal);
+	    			//Se lee la respuesta de ESTE llamado. Antes se volvía a abrir el
+	    			//stream del primero, que ya estaba en el final: el log salía vacío
+	    			//siempre y no se sabía si ActualizarNumeroPedidoPixel había servido.
 	    			BufferedReader rdFinal = new BufferedReader
 	    				    (new InputStreamReader(
-	    				    		responseFinPed.getEntity().getContent()));
+	    				    		responseFinal.getEntity().getContent()));
 	    			line = "";
-	    			while ((line = rd.readLine()) != null) {
+	    			while ((line = rdFinal.readLine()) != null) {
 	    				retornoFinal.append(line);
 	    				}
-	    			
+
 	    			System.out.println(retornoFinal.toString());
-	    			
+
+	    			//LA TIENDA PUEDE CONTESTAR SIN RECIBIR EL PEDIDO. numerofactura en
+	    			//cero es exactamente eso, y hasta ahora este método devolvía true
+	    			//igual: los correos decían "SE ENVIÓ A TIENDA" de pedidos que nunca
+	    			//llegaron. El central sí lo miraba (enviarPedidoTiendaBatchPlataforma).
+	    			if(numeroFactura == 0)
+	    			{
+	    				System.out.println("El pedido " + idPedido + " NO quedó en la tienda: numerofactura = 0");
+	    				respuestaProceso = false;
+	    			}
+
 	    		}catch(Exception e3)
 	    		{
 	    			 e3.printStackTrace();
