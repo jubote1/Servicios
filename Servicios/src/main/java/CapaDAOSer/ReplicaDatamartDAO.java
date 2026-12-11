@@ -172,6 +172,24 @@ public class ReplicaDatamartDAO {
 				"SELECT * FROM nota_credito_electronica_generada WHERE fecha = ?",
 				"SELECT 1 FROM nota_credito_electronica_generada WHERE idtienda = ? AND fecha = ? LIMIT 1", true,
 				true));
+		//El historial de estados. Es lo que permite medir los domicilios que NUNCA pasan por la
+		//pantalla de despacho: sin despacho no hay hora_entrega, y en noviembre de 2026 eso fue el
+		//37% de los domicilios de la red (7.591 de 20.139), casi todos a nombre del usuario 180,
+		//"Caja", que no es una persona. El paso a estado 7 (En Ruta) y a 8 (Entregado) si queda
+		//guardado aca, en la base de cada tienda. Ver la migracion
+		//2026_12_11_01_datamart_cambios_estado_pedido.sql, que explica las cifras.
+		//
+		//Va por la fecha del CAMBIO y no por la del pedido: un pedido de las once de la noche puede
+		//cambiar de estado despues de medianoche, y asi cada dia replicado se cierra solo. El precio
+		//es que un pedido puede quedar con su historial repartido en dos dias, que para leer la hora
+		//de entrega da igual.
+		//
+		//La tabla de la tienda YA trae idtienda bien puesto (verificado en Niquia y Manrique), asi
+		//que poneIdTienda va en false. Son del orden de 4.500 filas diarias en las once tiendas.
+		d.add(new Definicion("cambios_estado_pedido",
+				"SELECT * FROM cambios_estado_pedido WHERE date(fechacambio) = ?",
+				"SELECT 1 FROM cambios_estado_pedido WHERE idtienda = ? AND date(fechacambio) = ? LIMIT 1",
+				false, true));
 		return d;
 	}
 
