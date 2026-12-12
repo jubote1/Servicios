@@ -4,6 +4,10 @@ plugins {
 	id 'eclipse'
 }
 
+// Proceso por defecto: solo lo usa "gradle empacar" cuando no se le pasa
+// -Pproceso=. Cada proceso tiene ya su propia tarea empacar<Clase>, asi que no
+// hace falta cambiar estas dos lineas para armar un jar. Ver el bloque
+// EMPAQUETADO DE LOS PROCESOS al final del archivo.
 archivesBaseName = 'ServicioSemanalVentaIntegralReproceso'
 mainClassName = 'ServicioSemanalVentaIntegralReproceso'
 //compileJava.options.fork = true
@@ -39,350 +43,6 @@ repositories {
     mavenCentral()
     google()
     maven { url 'https://esri.jfrog.io/artifactory/arcgis' }
-}
-//create a single Jar with all dependencies
-task fatJar(type: Jar) {
-	// poi-ooxml-schemas por si solo trae unas 10.000 clases, y con Jasper y
-	// Firebase el paquete pasa de las 65535 entradas que admite un zip clasico.
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Servicios Varios',
-        	'Class-Path': '.', 
-        	'Main-Class': 'ServiciosSer.ServicioSemanalVentaIntegralReproceso'
-        	
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    //baseName = archivesBaseName
-    // OJO CON EL ORDEN, aca se perdio una tarde.
-    //
-    // duplicatesStrategy = EXCLUDE quiere decir que cuando dos fuentes traen la
-    // misma clase gana LA PRIMERA y la otra se descarta en silencio. Y en el
-    // classpath hay TRES jars con el mismo nombre PizzaAmericanaCliente.jar:
-    //
-    //   1. ProyectoPizzaAmericana/libs/       una foto del POS de noviembre 2025
-    //   2. ProyectoTiendaAmericanaCliente/    la que el POS acaba de construir
-    //      build/libs/
-    //   3. ProyectoInventarioAmericana/libs/  otra copia
-    //
-    // El central va declarado antes que el POS, asi que la foto de noviembre
-    // ganaba y el paquete se quedaba con clases de hace un ano. En ejecucion eso
-    // sale como NoSuchMethodError de un metodo que SI esta en el fuente: la
-    // clase existe, pero es la version vieja. Fue lo que paso con
-    // PedidoDAO.obtenerResumenTienda.
-    //
-    // Aqui se le da el primer turno al jar que el POS acaba de construir. Las
-    // otras copias NO se excluyen, entran despues: asi lo compilado hoy gana en
-    // todas las clases que existan en ambos, y lo que solo exista en las fotos
-    // viejas sigue estando. Si se excluyeran, el central -que compila contra la
-    // foto de noviembre- podria quedarse sin alguna clase.
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-    
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-    
-    from('src/main/java') {
-
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-
-   }
-    
-}
-
-task fatJarReporteQuin(type: Jar) {
-	archiveFileName = 'ReporteQuinEmplTemporal.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Quincenal Personal Temporal',
-        	'Class-Path': '.', 
-        	'Main-Class': 'ServiciosSer.ReporteQuinEmplTemporal'
-        	
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-    
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-    
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-task fatJarReporteSemanalFidelizacionReproceso(type: Jar) {
-	archiveFileName = 'ReporteSemanalFidelizacionReproceso.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Semanal Fidelizacion Reproceso',
-        	'Class-Path': '.', 
-        	'Main-Class': 'ServiciosSer.ReporteSemanalFidelizacionReproceso'
-        	
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-    
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-    
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-task fatJarReporteQuinReproceso(type: Jar) {
-	archiveFileName = 'ReporteQuinEmplTemporalReproceso.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Quincenal Personal Temporal Reproceso',
-        	'Class-Path': '.', 
-        	'Main-Class': 'ServiciosSer.ReporteQuinEmplTemporalReproceso'
-        	
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-    
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-    
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-task fatJarReporteSemanalPlanFidelizacion(type: Jar) {
-	archiveFileName = 'ReporteSemanalPlanFidelizacion.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Semanal Plan Fidelizacion',
-        	'Class-Path': '.', 
-        	'Main-Class': 'ServiciosSer.ReporteSemanalPlanFidelizacion'
-        	
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-    
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-    
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-
-// Informe diario de desechos y novedades de plataforma.
-// Antes este proceso no tenia tarea propia: habia que cambiar a mano archivesBaseName y
-// mainClassName arriba cada vez que se queria empaquetar, con el riesgo de dejarlos
-// cambiados y armar el jar equivocado la proxima vez. Con la tarea nombrada se arma con
-// "gradle fatJarReporteControlDidiDesechos" y no se toca nada mas.
-task fatJarReporteControlDidiDesechos(type: Jar) {
-	archiveFileName = 'ReporteControlDidiDesechos.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Control DiDi y Desechos',
-        	'Class-Path': '.',
-        	'Main-Class': 'ServiciosSer.ReporteControlDidiDesechos'
-
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-
-// Informe diario de reenvios de pago virtual a la tienda.
-// Reemplaza el correo de "Antifraude" que salia uno por reenvio desde el central.
-// Corre a las 11:30 por crontab: a esa hora las tiendas ya estan encendidas, que es
-// lo que hace falta para poder preguntarles con que forma de pago cerraron el pedido.
-task fatJarReporteDiarioReenvioPagoVirtual(type: Jar) {
-	archiveFileName = 'ReporteDiarioReenvioPagoVirtual.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Diario Reenvio Pago Virtual',
-        	'Class-Path': '.',
-        	'Main-Class': 'ServiciosSer.ReporteDiarioReenvioPagoVirtual'
-
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
-}
-
-
-// El mismo informe para un dia que se pida: recibe la fecha en aaaa-MM-dd.
-task fatJarReporteDiarioReenvioPagoVirtualReproceso(type: Jar) {
-	archiveFileName = 'ReporteDiarioReenvioPagoVirtualReproceso.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Reporte Diario Reenvio Pago Virtual Reproceso',
-        	'Class-Path': '.',
-        	'Main-Class': 'ServiciosSer.ReporteDiarioReenvioPagoVirtualReproceso'
-
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from {
-        def cp = configurations.runtimeClasspath.files
-        def esPosRecienCompilado = { f ->
-            f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
-        }
-        (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    with jar
-
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
-
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
 }
 
 dependencies {
@@ -431,43 +91,184 @@ dependencies {
      
 }
 
-// La red de seguridad de los pedidos que no llegaron a la tienda: reintenta los
-// que nadie empujo y avisa los que ya estan pagados y la cocina no tiene.
-// Corre por crontab cada pocos minutos; si no hay nada, no manda correo.
-task fatJarRedSeguridadPedidos(type: Jar) {
-	archiveFileName = 'RedSeguridadPedidos.jar'
-	zip64 = true
-	manifest {
-        attributes 'Implementation-Title': 'Red de Seguridad de Pedidos',
-        	'Class-Path': '.',
-        	'Main-Class': 'ServiciosSer.RedSeguridadPedidos'
+// ---------------------------------------------------------------------------
+// EMPAQUETADO DE LOS PROCESOS
+//
+// Cada proceso de ServiciosSer viaja a produccion como un jar con todo adentro
+// ("fat jar"), para correrlo con java -jar desde el crontab del servidor.
+//
+// Antes habia dos maneras de armarlo, y las dos malas:
+//
+//   1. Copiar y pegar una tarea de 40 lineas cambiandole dos. Asi quedaron ocho
+//      tareas identicas salvo el nombre del jar y la clase principal: cualquier
+//      arreglo al empaquetado -como el orden del classpath que se explica mas
+//      abajo- habia que repetirlo ocho veces, y en la practica no se repetia.
+//
+//   2. Para los otros 156 procesos, cambiar a mano archivesBaseName y
+//      mainClassName al principio de este archivo, armar, y acordarse de
+//      devolverlos. Si no se devolvian -que es lo normal- el siguiente que
+//      armara "fatJar" se llevaba a produccion el jar equivocado con el nombre
+//      correcto, que es la peor forma de equivocarse. Y como este archivo esta
+//      en git, ese cambio a medio hacer se cuela en los commits de los demas.
+//
+// Ahora el cuerpo del empaquetado esta UNA sola vez, y las tareas se generan
+// solas: una por cada clase de ServiciosSer que tenga main. No hay que tocar
+// este archivo para agregar un proceso nuevo; basta con crear la clase.
+//
+//     gradle empacarServicioPagosVirtualesWompi
+//
+// deja build/libs/ServicioPagosVirtualesWompi.jar. Para ver la lista completa:
+//
+//     gradle procesos
+//
+// Desde un script, o si no se quiere escribir el nombre largo de la tarea:
+//
+//     gradle empacar -Pproceso=ServicioPagosVirtualesWompi
+//
+// El nombre del jar y la clase principal salen SIEMPRE del nombre del proceso,
+// asi que no se pueden desalinear.
+// ---------------------------------------------------------------------------
 
-        	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+ext.paqueteProcesos = 'ServiciosSer'
+
+// Un proceso es una clase de ServiciosSer con main. Se averigua leyendo la
+// carpeta y no con una lista escrita aqui, justamente para que no haya una
+// lista que mantener al dia.
+ext.procesosDisponibles = {
+    def dir = file("src/main/java/${paqueteProcesos}")
+    if (!dir.isDirectory()) {
+        return []
     }
-    from {
+    return dir.listFiles()
+            .findAll { it.name.endsWith('.java') && it.text.contains('static void main') }
+            .collect { it.name - '.java' }
+            .sort()
+}
+
+// El cuerpo del empaquetado, el que antes estaba copiado ocho veces.
+ext.configurarEmpaque = { Jar tarea, String clase ->
+    tarea.group = 'empaquetado'
+    tarea.description = "Arma build/libs/${clase}.jar, listo para java -jar"
+    tarea.archiveFileName = "${clase}.jar"
+
+    // poi-ooxml-schemas por si solo trae unas 10.000 clases, y con Jasper y
+    // Firebase el paquete pasa de las 65535 entradas que admite un zip clasico.
+    tarea.zip64 = true
+    tarea.duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    tarea.manifest {
+        attributes 'Implementation-Title': clase,
+                'Class-Path': '.',
+                'Main-Class': "${paqueteProcesos}.${clase}"
+    }
+
+    // OJO CON EL ORDEN, aca se perdio una tarde.
+    //
+    // duplicatesStrategy = EXCLUDE quiere decir que cuando dos fuentes traen la
+    // misma clase gana LA PRIMERA y la otra se descarta en silencio. Y en el
+    // classpath hay TRES jars con el mismo nombre PizzaAmericanaCliente.jar:
+    //
+    //   1. ProyectoPizzaAmericana/libs/       una foto del POS de noviembre 2025
+    //   2. ProyectoTiendaAmericanaCliente/    la que el POS acaba de construir
+    //      build/libs/
+    //   3. ProyectoInventarioAmericana/libs/  otra copia
+    //
+    // El central va declarado antes que el POS, asi que la foto de noviembre
+    // ganaba y el paquete se quedaba con clases de hace un ano. En ejecucion eso
+    // sale como NoSuchMethodError de un metodo que SI esta en el fuente: la
+    // clase existe, pero es la version vieja. Fue lo que paso con
+    // PedidoDAO.obtenerResumenTienda.
+    //
+    // Aqui se le da el primer turno al jar que el POS acaba de construir. Las
+    // otras copias NO se excluyen, entran despues: asi lo compilado hoy gana en
+    // todas las clases que existan en ambos, y lo que solo exista en las fotos
+    // viejas sigue estando. Si se excluyeran, el central -que compila contra la
+    // foto de noviembre- podria quedarse sin alguna clase.
+    tarea.from {
         def cp = configurations.runtimeClasspath.files
         def esPosRecienCompilado = { f ->
             f.path.replace(File.separatorChar, (char) 0x2F).contains('ProyectoTiendaAmericanaCliente/build/libs')
         }
         (cp.findAll(esPosRecienCompilado) + cp.findAll { !esPosRecienCompilado(it) })
-            .collect { it.isDirectory() ? it : zipTree(it) }
+                .collect { it.isDirectory() ? it : zipTree(it) }
     }
-    with jar
+    tarea.with tasks.jar
 
-    exclude "META-INF/*.SF"
-    exclude "META-INF/*.DSA"
-    exclude "META-INF/*.RSA"
-    exclude "com/esri/**"
-    exclude "javafx/**"
-    exclude "com/sun/javafx/**"
-    exclude "swing/**"
+    tarea.exclude 'META-INF/*.SF'
+    tarea.exclude 'META-INF/*.DSA'
+    tarea.exclude 'META-INF/*.RSA'
+    tarea.exclude 'com/esri/**'
+    tarea.exclude 'javafx/**'
+    tarea.exclude 'com/sun/javafx/**'
+    tarea.exclude 'swing/**'
 
-    from('src/main/java') {
-      include 'imagenes/*.png'
-      include 'imagenes/*.jpg'
-      include 'icons/*.png'
-      include 'icons/*.jpg'
-      include 'iconos/*.png'
-      include 'iconos/*.jpg'
-   }
+    tarea.from('src/main/java') {
+        include 'imagenes/*.png'
+        include 'imagenes/*.jpg'
+        include 'icons/*.png'
+        include 'icons/*.jpg'
+        include 'iconos/*.png'
+        include 'iconos/*.jpg'
+    }
+}
+
+// Una tarea por proceso. Se registran con register y no con create: Gradle no
+// configura una tarea que no se vaya a ejecutar, asi que tener 164 no cuesta
+// nada en los builds del dia a dia. Ademas salen listadas en la vista Gradle
+// Tasks de Eclipse, que es como las arma casi todo el mundo aqui.
+procesosDisponibles().each { String clase ->
+    tasks.register("empacar${clase}", Jar) { configurarEmpaque(it, clase) }
+}
+
+// La version generica, para scripts: gradle empacar -Pproceso=Loquesea
+// Sin -Pproceso respeta el archivesBaseName de arriba, que es como se armaba
+// antes, para no romperle el habito a nadie de un dia para otro.
+tasks.register('empacar', Jar) {
+    def clase = (project.findProperty('proceso') ?: project.archivesBaseName).toString().trim()
+    def conocidos = procesosDisponibles()
+    if (!conocidos.contains(clase)) {
+        throw new GradleException("No existe el proceso '" + clase + "'."
+                + " Use -Pproceso=NombreDeLaClase con una clase de "
+                + paqueteProcesos + " que tenga main."
+                + " La lista se ve con: gradle procesos")
+    }
+    configurarEmpaque(it, clase)
+}
+
+tasks.register('procesos') {
+    group = 'empaquetado'
+    description = 'Lista los procesos que se pueden empacar'
+    doLast {
+        def lista = procesosDisponibles()
+        println ''
+        println 'Procesos en ' + paqueteProcesos + ' (' + lista.size() + '):'
+        lista.each { println '   gradle empacar' + it }
+        println ''
+    }
+}
+
+// Los nombres viejos siguen funcionando: hay crontabs, notas y costumbre detras
+// de ellos. Cada uno solo llama a la tarea nueva del proceso que empacaba.
+[
+    fatJarReporteQuin                              : 'ReporteQuinEmplTemporal',
+    fatJarReporteQuinReproceso                     : 'ReporteQuinEmplTemporalReproceso',
+    fatJarReporteSemanalFidelizacionReproceso      : 'ReporteSemanalFidelizacionReproceso',
+    fatJarReporteSemanalPlanFidelizacion           : 'ReporteSemanalPlanFidelizacion',
+    fatJarReporteControlDidiDesechos               : 'ReporteControlDidiDesechos',
+    fatJarReporteDiarioReenvioPagoVirtual          : 'ReporteDiarioReenvioPagoVirtual',
+    fatJarReporteDiarioReenvioPagoVirtualReproceso : 'ReporteDiarioReenvioPagoVirtualReproceso',
+    fatJarRedSeguridadPedidos                      : 'RedSeguridadPedidos'
+].each { String viejo, String clase ->
+    tasks.register(viejo) {
+        group = 'empaquetado'
+        description = "Nombre antiguo de empacar${clase}"
+        dependsOn "empacar${clase}"
+    }
+}
+
+// fatJar a secas era la generica: armaba lo que dijera archivesBaseName.
+tasks.register('fatJar') {
+    group = 'empaquetado'
+    description = 'Nombre antiguo de empacar (use -Pproceso=NombreDeLaClase)'
+    dependsOn 'empacar'
 }
