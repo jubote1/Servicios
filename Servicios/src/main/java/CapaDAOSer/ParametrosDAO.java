@@ -367,6 +367,56 @@ public class ParametrosDAO {
 	 * @param variable
 	 * @return
 	 */
+	/**
+	 * Pone un parametro secreto en la base de una tienda y confirma que quedo.
+	 *
+	 * @return 1 quedo con ese valor, 0 la tienda no tiene el parametro, -1 no se
+	 *         pudo (sin conexion o no quedo guardado).
+	 */
+	public static int ponerSecretoTiendaRemota(String hostbd, String variable, String valor)
+	{
+		String actual = leerParametroTiendaRemota(hostbd, variable);
+		if (actual == null)
+		{
+			return -1;
+		}
+		if (actual.equals("\u0000"))
+		{
+			return 0;
+		}
+		// Si ya lo tiene no se vuelve a escribir: cada escritura deja un registro en la tienda.
+		if (!actual.equals(valor))
+		{
+			EditarParametroTiendaRemota(hostbd, variable, valor);
+			actual = leerParametroTiendaRemota(hostbd, variable);
+		}
+		return valor.equals(actual) ? 1 : -1;
+	}
+
+	/** null si no se pudo leer; "\u0000" si el parametro no existe. */
+	private static String leerParametroTiendaRemota(String hostbd, String variable)
+	{
+		try (Connection con1 = new ConexionBaseDatos().obtenerConexionBDTiendaRemota(hostbd);
+				java.sql.PreparedStatement ps = con1.prepareStatement("select valortexto from parametros where valorparametro = ?"))
+		{
+			ps.setString(1, variable);
+			try (ResultSet rs = ps.executeQuery())
+			{
+				if (!rs.next())
+				{
+					return "\u0000";
+				}
+				String valor = rs.getString(1);
+				return valor == null ? "" : valor;
+			}
+		}
+		catch (Exception e)
+		{
+			System.out.println("No se pudo leer " + variable + " en " + hostbd + ": " + e);
+			return null;
+		}
+	}
+
 	public static boolean EditarParametroTiendaRemota(String hostbd,String variable, String valorTexto)
 	{
 		boolean actualiza = false;
