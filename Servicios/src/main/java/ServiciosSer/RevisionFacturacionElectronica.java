@@ -32,6 +32,8 @@ import utilidadesSer.ControladorEnvioCorreo;
  * 2. Avisa por correo, una vez al dia por tienda, si hay varios fallos seguidos, o si hay pedidos en la cola y el
  *    servicio de la tienda no los esta procesando.
  *
+ * 3. Copia al datamart las facturas que una tienda guardo despues de que la replica copio ese dia.
+ *
  * En las tiendas SOLO LEE.
  *
  *   java -jar RevisionFacturacionElectronica.jar
@@ -47,6 +49,9 @@ public class RevisionFacturacionElectronica {
 
 	/** Con pedidos en cola y este tiempo sin un solo intento, el servicio de la tienda esta detenido. */
 	private static final int MINUTOS_COLA_QUIETA = 30;
+
+	/** Hasta donde se mira hacia atras por facturas recuperadas despues de la replica. */
+	private static final int DIAS_A_COMPLETAR = 10;
 
 	/** Un aviso: la tienda, el tipo (para no repetirlo en el dia) y lo que se dice. */
 	private static final class Aviso {
@@ -93,6 +98,11 @@ public class RevisionFacturacionElectronica {
 				System.out.println(linea);
 				resumen.append("<li>").append(html(linea)).append("</li>");
 				if (!prueba) {
+					// Antes de los pendientes: una factura recuperada deja de ser un pendiente.
+					final int recuperadas = RevisionFacturacionDAO.completarFacturas(cn, t.getIdTienda(), hace(DIAS_A_COMPLETAR));
+					if (recuperadas > 0) {
+						System.out.println(t.getNombreTienda() + ": " + recuperadas + " factura(s) que faltaban en el central.");
+					}
 					RevisionFacturacionDAO.guardarPendientes(t.getIdTienda(), desde, pendientes);
 				}
 				if (estado.fallosSeguidos >= maxFallos) {
@@ -126,6 +136,10 @@ public class RevisionFacturacionElectronica {
 				RevisionFacturacionDAO.marcarAvisado(a.idTienda, a.tipo);
 			}
 		}
+	}
+
+	private static String hace(final int dias) {
+		return java.time.LocalDate.now().minusDays(dias).toString();
 	}
 
 	private static String fila(final String tienda, final String que, final String motivo) {

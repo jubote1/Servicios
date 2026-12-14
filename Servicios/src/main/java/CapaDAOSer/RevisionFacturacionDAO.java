@@ -81,6 +81,52 @@ public class RevisionFacturacionDAO {
 		return lista;
 	}
 
+	/**
+	 * Lleva al datamart las facturas que la tienda guardo DESPUES de que la replica copio su dia: las que se
+	 * recuperan en el cierre cuando el proveedor respondio tarde. La replica no vuelve sobre un dia que ya tiene, asi
+	 * que solo se completan esos dias; los que no estan los copia ella.
+	 *
+	 * @return cuantas facturas faltaban
+	 */
+	public static int completarFacturas(final Connection tienda, final int idTienda, final String desde)
+			throws SQLException {
+		final String columnas = "idsolicitud, idpedidotienda, prefijo, numerodocumento, cufe, validacion_dian, fecha, "
+				+ "hora, valor_sin_impuestos, valor_impuesto, valor_total";
+		int nuevas = 0;
+		try (Connection dm = new ConexionBaseDatos().obtenerConexionBDDatamartLocal()) {
+			final java.util.Set<String> dias = new java.util.HashSet<String>();
+			try (PreparedStatement ps = dm.prepareStatement("SELECT DISTINCT fecha FROM factura_electronica_generada "
+					+ "WHERE idtienda = ? AND fecha >= ? AND fecha < DATE_FORMAT(CURDATE(), '%Y-%m-%d')")) {
+				ps.setInt(1, idTienda);
+				ps.setString(2, desde);
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						dias.add(rs.getString(1));
+					}
+				}
+			}
+			try (PreparedStatement leer = tienda.prepareStatement(
+					"SELECT " + columnas + " FROM factura_electronica_generada WHERE fecha >= ?");
+					PreparedStatement guardar = dm.prepareStatement("INSERT IGNORE INTO factura_electronica_generada ("
+							+ columnas + ", idtienda) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")) {
+				leer.setString(1, desde);
+				try (ResultSet rs = leer.executeQuery()) {
+					while (rs.next()) {
+						if (!dias.contains(rs.getString("fecha"))) {
+							continue;
+						}
+						for (int i = 1; i <= 11; i++) {
+							guardar.setObject(i, rs.getObject(i));
+						}
+						guardar.setInt(12, idTienda);
+						nuevas += guardar.executeUpdate();
+					}
+				}
+			}
+		}
+		return nuevas;
+	}
+
 	/** El motivo en palabras que entienda quien lo va a tramitar. */
 	public static String motivo(final int codigo, final String excepcion, final String respuesta) {
 		String texto;
