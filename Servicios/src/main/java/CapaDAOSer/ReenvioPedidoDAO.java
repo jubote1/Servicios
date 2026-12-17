@@ -60,6 +60,68 @@ public class ReenvioPedidoDAO {
 	private static final String LINK_COMPARTIDO = "VPOS_MmLnoT";
 
 	/**
+	 * Reemplazos de pago virtual heredado registrados en el dia (aaaa-MM-dd),
+	 * para dar visibilidad contable entre tienda origen y tienda destino.
+	 */
+	public static class ReemplazoPagoInfo {
+		public int idPedidoNuevo;
+		public String tiendaNueva = "";
+		public int idPedidoOrigen;
+		public String tiendaOrigen = "";
+		public String idLinkOrigen = "";
+		public double valor;
+		public String motivo = "";
+		public String usuario = "";
+		public String hora = "";
+	}
+
+	public static ArrayList<ReemplazoPagoInfo> obtenerReemplazosDelDia(final String fecha) {
+		final ArrayList<ReemplazoPagoInfo> lista = new ArrayList<ReemplazoPagoInfo>();
+		final ConexionBaseDatos con = new ConexionBaseDatos();
+		Connection con1 = null;
+		try {
+			con1 = con.obtenerConexionBDContactLocal();
+			if (con1 == null) {
+				return lista;
+			}
+			final String sql = "SELECT r.idpedido_nuevo, IFNULL(tn.nombre, '') AS tienda_nueva, "
+					+ "r.idpedido_origen, IFNULL(to2.nombre, '') AS tienda_origen, "
+					+ "IFNULL(r.idlink_origen, '') AS idlink_origen, r.valor_nuevo, "
+					+ "IFNULL(r.motivo, '') AS motivo, IFNULL(r.usuario, '') AS usuario, "
+					+ "DATE_FORMAT(r.fecha_hora, '%d/%m %H:%i') AS hora "
+					+ "FROM pizzaamericana.pedido_reemplazo_pago_virtual r "
+					+ "LEFT JOIN pizzaamericana.tienda tn ON tn.idtienda = r.idtienda_nueva "
+					+ "LEFT JOIN pizzaamericana.tienda to2 ON to2.idtienda = r.idtienda_origen "
+					+ "WHERE r.fecha_hora >= ? AND r.fecha_hora < DATE_ADD(?, INTERVAL 1 DAY) "
+					+ "ORDER BY r.fecha_hora ASC, r.id ASC";
+			final PreparedStatement pst = con1.prepareStatement(sql);
+			pst.setString(1, fecha);
+			pst.setString(2, fecha);
+			final ResultSet rs = pst.executeQuery();
+			while (rs.next()) {
+				final ReemplazoPagoInfo info = new ReemplazoPagoInfo();
+				info.idPedidoNuevo = rs.getInt("idpedido_nuevo");
+				info.tiendaNueva = rs.getString("tienda_nueva");
+				info.idPedidoOrigen = rs.getInt("idpedido_origen");
+				info.tiendaOrigen = rs.getString("tienda_origen");
+				info.idLinkOrigen = rs.getString("idlink_origen");
+				info.valor = rs.getDouble("valor_nuevo");
+				info.motivo = rs.getString("motivo");
+				info.usuario = rs.getString("usuario");
+				info.hora = rs.getString("hora");
+				lista.add(info);
+			}
+			rs.close();
+			pst.close();
+			con1.close();
+		} catch (final Exception e) {
+			System.out.println("Info ReemplazoPagoVirtual en reporte diario: " + e.getMessage());
+			cerrar(con1);
+		}
+		return lista;
+	}
+
+	/**
 	 * Los pagos virtuales enviados sin pago en un dia, ya con el rastro de pago buscado.
 	 * Una sola entrada por pedido, aunque se haya enviado varias veces.
 	 *

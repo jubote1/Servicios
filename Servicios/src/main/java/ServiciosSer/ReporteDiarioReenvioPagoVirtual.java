@@ -69,16 +69,18 @@ public class ReporteDiarioReenvioPagoVirtual {
 		final ArrayList<ReenvioPedido> reenvios = ReenvioPedidoDAO.obtenerReenviosDelDia(fecha);
 
 		final ArrayList<ReenvioPedido> arrastre = pendientesAnteriores(fecha, reenvios);
+		final ArrayList<ReenvioPedidoDAO.ReemplazoPagoInfo> reemplazos = ReenvioPedidoDAO.obtenerReemplazosDelDia(fecha);
 
 		System.out.println("Pagos virtuales enviados sin pago el " + fecha + ": " + reenvios.size()
-				+ ", pendientes de dias anteriores: " + arrastre.size());
+				+ ", pendientes de dias anteriores: " + arrastre.size()
+				+ ", reemplazos validados: " + reemplazos.size());
 
-		if (reenvios.isEmpty() && arrastre.isEmpty()) {
+		if (reenvios.isEmpty() && arrastre.isEmpty() && reemplazos.isEmpty()) {
 			System.out.println("No hay nada que reportar, no se manda correo.");
 			return;
 		}
 
-		final String cuerpo = CorreoReenvioPagoVirtual.armarReporte(fecha, reenvios, arrastre);
+		final String cuerpo = CorreoReenvioPagoVirtual.armarReporte(fecha, reenvios, arrastre, reemplazos);
 
 		@SuppressWarnings("rawtypes")
 		final ArrayList correos = GeneralDAO.obtenerCorreosParametro("REENVIOPAGOVIRTUAL");

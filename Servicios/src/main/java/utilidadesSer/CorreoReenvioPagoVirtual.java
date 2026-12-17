@@ -2,6 +2,7 @@ package utilidadesSer;
 
 import java.util.ArrayList;
 
+import CapaDAOSer.ReenvioPedidoDAO;
 import ModeloSer.ReenvioPedido;
 
 /**
@@ -34,6 +35,12 @@ public final class CorreoReenvioPagoVirtual {
 	 */
 	public static String armarReporte(final String fecha, final ArrayList<ReenvioPedido> reenvios,
 			final ArrayList<ReenvioPedido> arrastre) {
+		return armarReporte(fecha, reenvios, arrastre, new ArrayList<ReenvioPedidoDAO.ReemplazoPagoInfo>());
+	}
+
+	public static String armarReporte(final String fecha, final ArrayList<ReenvioPedido> reenvios,
+			final ArrayList<ReenvioPedido> arrastre,
+			final ArrayList<ReenvioPedidoDAO.ReemplazoPagoInfo> reemplazos) {
 
 		int riesgo = 0;
 		int sinRastro = 0;
@@ -89,6 +96,10 @@ public final class CorreoReenvioPagoVirtual {
 		}
 
 		sb.append(tabla("Pedidos del día", reenvios));
+
+		if (reemplazos != null && !reemplazos.isEmpty()) {
+			sb.append(tablaReemplazos(reemplazos));
+		}
 
 		if (arrastre != null && !arrastre.isEmpty()) {
 			double valorArrastre = 0;
@@ -170,6 +181,39 @@ public final class CorreoReenvioPagoVirtual {
 		}
 		sb.append("</table><div style=\"height:20px;line-height:20px;\">&nbsp;</div>");
 		return (sb.toString());
+	}
+
+	private static String tablaReemplazos(final ArrayList<ReenvioPedidoDAO.ReemplazoPagoInfo> reemplazos) {
+		final StringBuilder sb = new StringBuilder();
+		sb.append("<div style=\"font-size:15px;font-weight:bold;color:#0369a1;margin:8px 0 8px;\">")
+				.append("Traslados con Pago Virtual Heredado (validados en sistema)")
+				.append("</div>");
+		sb.append("<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px;\"><tr>");
+		final String[] enc = { "Pedido Nuevo", "Pedido Origen (Pagado)", "Hora", "Asesor", "Valor", "Link Wompi", "Motivo" };
+		final String[] ali = { "left", "left", "left", "left", "right", "left", "left" };
+		for (int i = 0; i < enc.length; i++) {
+			sb.append("<td style=\"background:#e0f2fe;color:#0369a1;font-weight:bold;padding:8px 10px;text-align:")
+					.append(ali[i]).append(";\">").append(CorreoHtml.h(enc[i])).append("</td>");
+		}
+		sb.append("</tr>");
+		for (int i = 0; i < reemplazos.size(); i++) {
+			final ReenvioPedidoDAO.ReemplazoPagoInfo r = reemplazos.get(i);
+			final String nuevoStr = "#" + r.idPedidoNuevo + " (" + r.tiendaNueva + ")";
+			final String origStr = "#" + r.idPedidoOrigen + " (" + r.tiendaOrigen + ")";
+			final String[] cels = {
+					CorreoHtml.h(nuevoStr), CorreoHtml.h(origStr), CorreoHtml.h(r.hora),
+					CorreoHtml.h(r.usuario), CorreoHtml.pesos(r.valor),
+					CorreoHtml.h(r.idLinkOrigen), CorreoHtml.h(r.motivo)
+			};
+			sb.append("<tr>");
+			for (int c = 0; c < cels.length; c++) {
+				sb.append("<td style=\"padding:7px 10px;border-bottom:1px solid #e7e9ee;text-align:")
+						.append(ali[c]).append(";\">").append(cels[c]).append("</td>");
+			}
+			sb.append("</tr>");
+		}
+		sb.append("</table><div style=\"height:18px;line-height:18px;\">&nbsp;</div>");
+		return sb.toString();
 	}
 
 	private static String sello(final String veredicto) {
